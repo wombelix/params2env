@@ -7,8 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 # Code and Security Review with Improvement Plan
 
 Full review of this repository, done on 2026-12-15. This file lists every
-finding, how it was verified, the recommended fix and the order of work.
-Nothing in the code was changed during the review.
+finding, how it was verified, the recommended fix, the decisions taken and
+the order of work. Nothing in the code was changed during the review.
 
 ## Table of Contents
 
@@ -17,7 +17,8 @@ Nothing in the code was changed during the review.
 * [How to reproduce](#how-to-reproduce)
 * [Check results at baseline](#check-results-at-baseline)
 * [Findings](#findings)
-* [Decisions needed](#decisions-needed)
+* [Decisions](#decisions)
+* [Breaking changes for users](#breaking-changes-for-users)
 * [Improvement plan](#improvement-plan)
 * [Deferred tasks](#deferred-tasks)
 * [Sources](#sources)
@@ -25,11 +26,16 @@ Nothing in the code was changed during the review.
 ## Scope and baseline
 
 * Baseline commit: `0cbe9c8` on branch `review`. All `file:line`
-  references are valid for this commit. Use
+  references for this repo are valid for this commit. Use
   `git show 0cbe9c8:<file>` to see the reviewed state.
 * Latest release at review time: `v0.6.0` (commit `bb5e9f2`).
 * In scope: all tracked files. Go code, tests, GitHub workflows, the
   composite action, the integration script, build config and README.
+* Two related repos were read as well, because they use this tool or
+  define its defaults. They got a read-through and shellcheck, not a
+  full review:
+  * `wombelix/build-helper-scripts` at commit `7ea23bf` (sections X).
+  * `wombelix/tpl` at commit `9d37aa3` (section T).
 * Not done: a run against real AWS. See
   [Deferred tasks](#deferred-tasks).
 * Tool versions used: go 1.27.4, golangci-lint 2.15.0 (CLI) and 2.16.0
@@ -50,12 +56,13 @@ Severity:
 Evidence tags:
 
 * `[run]`: reproduced with the built binary or a tool run.
-* `[src]`: confirmed by reading this repo or library source.
+* `[src]`: confirmed by reading repo or library source.
 * `[doc]`: confirmed in vendor docs. See [Sources](#sources).
 * `[open]`: not confirmed yet. Listed in
   [Deferred tasks](#deferred-tasks).
 
-Totals: 62 findings. 3 High, 19 Medium, 40 Low.
+Totals: 83 findings. 3 High, 25 Medium, 55 Low. 66 are in this repo,
+12 in `build-helper-scripts`, 5 in `tpl`.
 
 ## How to reproduce
 
@@ -66,6 +73,7 @@ gofmt -l .
 go vet ./...
 go test -race -cover ./...
 golangci-lint run ./...
+golangci-lint run -c ../tpl/.golangci.yml ./...
 govulncheck ./...
 go list -m -u all
 pre-commit run --all-files
@@ -110,8 +118,10 @@ Each `[run]` finding below names the command that shows it.
 * `go test -race -cover ./...`: all pass. Coverage: `cmd` 77.3%,
   `internal/aws` 83.9%, `internal/config` 91.7%, `internal/logger`
   100%, `internal/validation` 100%.
-* `golangci-lint run ./...`: 18 issues. 7 errcheck, 8 gosec, 3 gofmt
-  (A9, D1, D4).
+* `golangci-lint run ./...` with this repo's config: 18 issues shown.
+  The default config hides repeats. The real counts are 12 errcheck
+  and 15 gosec (A9, D1, D4).
+* `golangci-lint run` with the `tpl` config: 322 issues (D8).
 * `govulncheck ./...`: 4 reachable standard library issues in go 1.27.4,
   1 unreachable issue in `golang.org/x/sys` (E1, E2).
 * `pre-commit run --all-files`: `golangci-lint-fmt` fails (D1),
@@ -147,15 +157,18 @@ Each `[run]` finding below names the command that shows it.
   Show it: `read --path /app/multi --format github-env --file gh.env`.
   Fix: write a newline before the delimiter when the value does not
   end with one. Test values with and without a trailing newline.
+  A live consumer depends on the second case: the mirror workflow in
+  `build-helper-scripts` reads a multi-line SSH key this way. It works
+  today only because the stored value ends with a newline.
 * **A4** Medium `[run]` `cmd/read.go:261`. The env name is the last path
   segment. `/app/db-password` gives `export DB-PASSWORD=...`, which
   bash rejects. The README uses this exact path. Names from `--env`,
   `--env-prefix` and the config fields `env` and `env_prefix` reach
   the output unchecked, so a config file can inject shell code or
   extra `GITHUB_ENV` lines.
-  Fix: validate the final name against `^[A-Za-z_][A-Za-z0-9_]*$` and
-  fail with a clear error. See decision A4 for the mapping of `-` and
-  `.`.
+  Fix (decided): in derived names replace `-` and `.` with `_`. Then
+  validate every final name against `^[A-Za-z_][A-Za-z0-9_]*$` and
+  fail with a clear error. Explicit names are validated, not changed.
 * **A5** Medium `[run]` `cmd/read.go:177`. `--format github-env --file x`
   prints `::add-mask::<secret>` to stdout on any machine. Outside
   GitHub Actions this shows the secret in clear text.
@@ -169,12 +182,15 @@ Each `[run]` finding below names the command that shows it.
 * **A7** Low `[src]` `cmd/read.go:341`. File output always appends. Old
   values stay in the file and repeat runs add duplicates. Mode 0600 is
   applied only when the file is created.
-  Fix: see decision A7.
+  Fix (decided): overwrite the file for the `env` format. Keep append
+  for `github-env`, because `GITHUB_ENV` is shared by all steps.
 * **A8** Medium `[src]` `internal/config/config.go:77`. A
   `.params2env.yaml` in the current directory is loaded without any
   check. In an untrusted checkout it controls the role, the parameter
   list and the output file path.
-  Fix: see decision A8.
+  Fix (decided): print one line to stderr when the local config sets
+  `file` or `role`. Add a README section on the trust model. Never
+  refuse, a path outside the directory can be a valid choice.
 * **A9** Low `[run]` gosec G304 at `cmd/read.go:341` and
   `internal/config/config.go:98`. Both file paths come from the user
   by design.
@@ -197,13 +213,17 @@ Each `[run]` finding below names the command that shows it.
   loses against config `upper: true`.
   Fix: use `cmd.Flags().Changed("upper")`.
 * **B3** Low `[run]` `cmd/read.go:267`. `env: LEGACY_KEY` with
-  `env_prefix: APP` gives `APP_LEGACY_KEY`. The README batch example
-  says `LEGACY_KEY`.
-  Fix: see decision B3.
+  `env_prefix: APP` gives `APP_LEGACY_KEY`. The README contradicts
+  itself: the batch example says `LEGACY_KEY`, the CLI example
+  expects the prefix.
+  Fix (decided): an explicit name is final. The prefix applies only
+  to names derived from the path.
 * **B4** Low `[src]` `internal/config/config.go:22-40`. The fields
   `prefix`, `output` and per-param `output` are parsed, validated and
-  documented but never used.
-  Fix: see decision B4.
+  documented but never used. They come from the first design draft
+  (`docs/DESIGN.md` in commit `69b7e26`), where `--output` selected
+  between stdout and file. No commit ever read `prefix`.
+  Fix (decided): remove all three, with their validation and docs.
 * **B5** Medium `[run]` `cmd/read.go:69`, same in create, modify and
   delete. Only flags are validated in `PreRunE`. Config values are
   merged later and never validated. `region: not_a_region` and
@@ -218,11 +238,11 @@ Each `[run]` finding below names the command that shows it.
   mistakes such as `--upper "false"`.
   Fix: set `Args: cobra.NoArgs`.
 * **B8** Low `[run]` `[src]` `cmd/read.go:209`, same in the other
-  commands. Only `--region`, config and `AWS_REGION` are used. Flag
-  help and README promise `AWS_PROFILE` and the AWS config file.
-  `AWS_DEFAULT_REGION` alone fails. The SDK supports all of these
-  (`config@v1.29.6/env_config.go:36`).
-  Fix: see decision B8.
+  commands. Only `--region`, config and `AWS_REGION` are used. The
+  flag help says "default: from AWS config or environment" and the
+  README names `AWS_PROFILE`. `AWS_DEFAULT_REGION` alone fails.
+  Fix (decided): keep the behavior. An explicit Region is wanted.
+  Correct the help text of all four commands and the README.
 * **B9** Low `[run]` `internal/logger/logger.go:21`. An unknown
   `--loglevel` falls back to `info` without an error.
   Fix: return an error that lists the valid levels.
@@ -254,14 +274,21 @@ Each `[run]` finding below names the command that shows it.
   delete. If the replica call fails, the primary Region is already
   changed. The error does not say so.
   Fix: name in the error what succeeded and what failed. No rollback.
-* **C5** Medium `[src]` `[doc]` `internal/validation/aws.go:17-19`,
-  `cmd/create.go:264`. Three linked problems:
-  the ARN patterns accept only the `aws` partition, the KMS ID
-  patterns reject multi-Region IDs (`mrk-...`), and alias ARNs are
-  rejected. With `--replica`, the code rewrites the Region inside a
-  key ARN. That only works for multi-Region keys, which the flag
-  validation rejects.
-  Fix: see decision C5.
+* **C5** Medium `[src]` `[doc]` `internal/validation/aws.go:17-20`,
+  `cmd/create.go:264`. Linked problems:
+  the ARN patterns for KMS and roles accept only the `aws` partition,
+  the KMS ID patterns reject multi-Region IDs (`mrk-...`), and alias
+  ARNs are rejected. With `--replica`, the code rewrites the Region
+  inside a KMS ARN. That only works for multi-Region IDs, which the
+  flag validation rejects. So `--kms <ARN> --replica <region>` fails
+  after the primary Region was already written.
+  Fix (decided):
+  * Accept the partitions `aws` and `aws-eusc`. Leave out `aws-cn`
+    and `aws-us-gov` until someone needs them.
+  * Accept `mrk-` IDs, ARNs with `mrk-` IDs and alias ARNs.
+  * With `--replica`: an alias is used unchanged, a `mrk-` ARN gets
+    the replica Region. A single-Region ID or ARN fails before any
+    write, with a hint to use an alias or a multi-Region ID.
 * **C6** Low `[src]` all commands. AWS calls use
   `context.Background()` without timeout or signal handling. Batch
   read creates a new client, and a new AssumeRole call, per parameter.
@@ -274,9 +301,18 @@ Each `[run]` finding below names the command that shows it.
   two stdin readers.
   Fix: one shared function each.
 * **C9** Low `[src]` `[doc]` `internal/validation/aws.go:25`. A leading
-  `/` is required. SSM requires it only for hierarchies, so root-level
-  names such as `MyParam` are rejected.
-  Fix: see decision C9.
+  `/` is required. SSM requires it only for hierarchies, so flat names
+  such as `MyParam` are rejected by `--path`. Names in the config
+  `params` list are not validated, so batch read accepts them today.
+  Fix (decided): allow flat names in all commands.
+* **C10** Medium `[src]` `[doc]` `internal/validation/aws.go:16`. The
+  Region pattern `^[a-z]{2}(-[a-z]+)+-\d$` rejects `eusc-de-east-1`,
+  the Region of the AWS European Sovereign Cloud. Its prefix has four
+  letters. The pinned SDK v1.36.1 also has no `aws-eusc` partition.
+  The integration script uses a two-letter pattern as well (lines 32
+  and 39).
+  Fix: widen the pattern to `^[a-z]{2,4}(-[a-z]+)+-\d$` in code and
+  script. Needs E3 first.
 
 ### D. Code hygiene and tests
 
@@ -290,22 +326,48 @@ Each `[run]` finding below names the command that shows it.
   test-only package, for example `internal/aws/awstest`.
 * **D3** Low `[src]` `cmd/root.go:42`. `osExit` is unused.
   Fix: remove it.
-* **D4** Low `[run]`. golangci-lint reports 7 errcheck issues in tests
-  and 5 gosec issues (G306, G301) in
-  `internal/config/config_test.go`.
+* **D4** Low `[run]`. golangci-lint reports 12 errcheck and 15 gosec
+  issues, most of them in tests (G306, G301 in
+  `internal/config/config_test.go`).
   Fix: check the errors, use `t.Setenv` and `t.TempDir`, use 0600 and
   0750.
 * **D5** Low `[src]` `cmd/read_test.go`. No test covers batch read
   with role, Region or file. That is why B1 passed.
   Fix: add the tests together with each fix.
-* **D6** Low `[src]` `cmd/test_common.go:93-114`. Test helpers repeat
-  the flag definitions of create and modify.
-  Fix: see decision D6.
-* **D7** Low `[doc]` `.pre-commit-config.yaml`. The `golangci-lint`
-  hook runs `golangci-lint run --new-from-rev HEAD --fix`. It checks
-  only changed code, so the 18 existing issues pass.
-  Fix: run the full `golangci-lint run` in CI (F1). Optional: switch
-  the hook to `golangci-lint-full`.
+* **D6** Low `[src]` `cmd/test_common.go:93-114`,
+  `cmd/read_test.go:78`. Tests call `ResetFlags()` and register the
+  flags again by hand. The copies can drift from production code.
+  The modify copy already lacks the required mark on `--path`.
+  Fix (decided): one function per command, for example
+  `registerCreateFlags()`, called from `init()` and from the tests.
+* **D7** Low `[doc]` `[run]` `.pre-commit-config.yaml`. The
+  `golangci-lint` hook runs `golangci-lint run --new-from-rev HEAD
+  --fix`. It compares against `HEAD`. In CI that is the commit under
+  test, so nothing is reported.
+  Fix (decided): use the hook `golangci-lint-full` with
+  `args: [--new-from-merge-base=origin/main]`. It then reports issues
+  on lines changed since the branch left `main`, locally and in a
+  pull request. Tested: `origin/main` is accepted. An unknown ref
+  makes the tool report all issues, without an error. Note from the
+  golangci-lint FAQ: "If an issue is not reported as the same line as
+  the changes then the issue will be skipped."
+* **D8** Medium `[run]` `.golangci.yml`. The config here enables only
+  `gosec` on top of the defaults. The `tpl` config enables about 55
+  linters and removes the caps that hide repeats. It never reached
+  this repo. Run against this repo it reports 322 issues: revive 90,
+  noinlineerr 68, depguard 51, perfsprint 32, usetesting 19, gosec 15,
+  errcheck 12, thelper 11, gofmt 7, gocognit 6, govet 6, nestif 4,
+  modernize 1. The depguard hits are config only: the allow list must
+  name this module, `github.com/aws/`, `github.com/spf13/cobra`,
+  `golang.org/x/term` and `gopkg.in/yaml.v3`.
+  Fix (decided): adopt the `tpl` config with that allow list. With
+  D7 only changed lines are checked in a pull request, so the old
+  issues can be cleaned in a later phase.
+* **D9** Low `[doc]` `.markdownlint.yaml:12`. The option
+  `ignore_code_blocks` belongs to the older Ruby tool. markdownlint
+  (used by markdownlint-cli2) does not know it, so code blocks are
+  length-checked. `tpl` already has the right option.
+  Fix: replace it with `code_blocks: false`.
 
 ### E. Dependencies and toolchain
 
@@ -315,8 +377,8 @@ Each `[run]` finding below names the command that shows it.
   support. `go.mod` says `go 1.24.0`. govulncheck also reports 4
   reachable standard library issues in go 1.27.4, fixed in 1.27.5:
   GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7038.
-  Fix: set `go 1.27.5` in `go.mod`, build with it in CI (F2), publish
-  a new release.
+  Fix (decided): set `go 1.27.5` in `go.mod`, build with it in CI
+  (F2), publish a new release.
 * **E2** Low `[run]`. `golang.org/x/sys` v0.39.0 has GO-2026-5024,
   fixed in v0.44.0. The code does not reach it.
   Fix: update with E3.
@@ -326,9 +388,17 @@ Each `[run]` finding below names the command that shows it.
   (v1.10.2), pflag v1.0.6 (v1.1.0), x/term v0.38.0 (v0.49.0).
   Fix: `go get -u ./... && go mod tidy`, then all checks.
 * **E4** Low `[doc]`. No automated updates.
-  Fix: add `.github/dependabot.yml` for `gomod` and `github-actions`.
-  Dependabot also updates SHA pins and the version comment on the
-  same line.
+  Fix (decided): Renovate, as already used in `wombelix/k8s-mgmt`.
+  One tool then covers Go modules, GitHub Actions and pre-commit
+  hooks. Config points from the Renovate docs:
+  * `helpers:pinGitHubActionDigests` pins actions to digests. Keep a
+    version comment on the same line, bare SHA pins are skipped.
+  * The pre-commit manager is off by default. Add `:enablePreCommit`.
+  * `go mod tidy` runs only with `postUpdateOptions: ["gomodTidy"]`.
+  * The `go` directive is not raised by default. That needs a
+    package rule with `rangeStrategy: bump` for the dependency `go`.
+  * Enable the `renovate-config-validator` hook from
+    `renovatebot/pre-commit-hooks`. It is commented out in `tpl`.
 * **E5** Medium `[src]`. The tag `v0.6.0` declares the module path
   `git.sr.ht/~wombelix/params2env`. The README tells users to run
   `go install github.com/wombelix/params2env@latest`. That path does
@@ -344,9 +414,20 @@ Each `[run]` finding below names the command that shows it.
 
 * **F1** Medium `[src]` `.github/workflows/`. No workflow runs tests or
   linters. Only mirror, release and test-install exist.
-  Fix: add `ci.yml` on push and pull request with gofmt, `go vet`,
-  `golangci-lint run`, `go test -race`, govulncheck, shellcheck and
-  actionlint.
+  Fix (decided): add `ci.yml` for pull requests only. Checks on
+  `main` stay a local duty. Two jobs:
+  * `test`: `go vet`, `go test -race` with a cover profile,
+    govulncheck. It writes the total from `go tool cover -func` to
+    the job summary. There is no coverage threshold.
+  * `pre-commit`: checkout with `fetch-depth: 0`, set up Go from
+    `go.mod`, then the action
+    `wombelix/build-helper-scripts/.github/actions/pre-commit@main`.
+    It runs the hooks on the files the pull request changes. That
+    covers gofmt, golangci-lint (D7), shellcheck, actionlint,
+    markdownlint, reuse and gitleaks.
+  A failing job is the signal. Nothing is pushed to the branch.
+  pre-commit.ci was checked and rejected: it has no Docker hooks and
+  no network when hooks run, which breaks golangci-lint.
 * **F2** Medium `[src]` `.github/workflows/release.yml`. The release
   builds without running tests. `go-version: stable` and goreleaser
   `~> v2` float. `contents: write` is set for the whole workflow.
@@ -364,16 +445,22 @@ Each `[run]` finding below names the command that shows it.
   tested.
   Fix: use a matrix of runners, `ubuntu-latest` and
   `ubuntu-24.04-arm`.
-* **F5** Medium `[src]` `[doc]` all workflows. Actions are pinned to
-  tags (`checkout@v4`, `setup-go@v5`, `goreleaser-action@v6`).
-  `mirror.yml:13` calls a reusable workflow at `@main` with
-  `id-token: write`. The current majors are v7 for all three actions.
-  Fix: update to the current majors and pin each to a full commit SHA
-  with the version as a comment.
+* **F5** Medium `[src]` `[doc]` all workflows. Third-party actions are
+  pinned to tags (`checkout@v4`, `setup-go@v5`,
+  `goreleaser-action@v6`). The current majors are v7 for all three.
+  Fix (decided): update to the current majors and pin each
+  third-party action to a full commit SHA with the version as a
+  comment. Own repos (`wombelix/...@main`) stay on `main` for now.
 * **F6** Low `[doc]` `action.yml:50-59`. The archive is verified
   against a checksum file from the same release. That detects
   corruption, but a replaced release passes.
-  Fix: see decision F6.
+  Fix (decided): add build attestations. They are free for public
+  repos. In `release.yml` add `actions/attest@v4` with
+  `subject-checksums` after goreleaser, with the permissions
+  `id-token: write` and `attestations: write`. In `action.yml` run
+  `gh attestation verify <archive> -R wombelix/params2env`. Do not
+  rename the checksum file, older action versions download it by
+  its current name.
 * **F7** Low `[doc]` `action.yml:40`,
   `.github/workflows/test-install.yml:32`. `gh release list --limit 1`
   can return a draft or prerelease.
@@ -381,28 +468,42 @@ Each `[run]` finding below names the command that shows it.
   it returns the latest full release.
 * **F8** Low `[doc]` `Taskfile.yml:33-37`. The comment mentions sr.ht.
   `git push -o skip-ci` is not a GitHub mechanism.
-  Fix: remove both. Add `lint`, `fmt` and `vuln` tasks.
+  Fix: remove both. Add the tasks `test-race`, `lint` and `check`,
+  with the names used in the `tpl` draft (T1), plus `vuln`.
 * **F9** Low `[run]` `.github/workflows/test-install.yml:31`.
   actionlint reports SC1007 (`GH_PAGER= gh`) and SC2086 twice
   (unquoted `$GITHUB_ENV`).
   Fix: write `GH_PAGER=''` or drop it, and quote `"$GITHUB_ENV"`.
+* **F10** Medium `[src]`. `action.yml` is used from `main` by other
+  repos (X4), and `test-install.yml` runs only after a release. A
+  broken change to the action reaches every consumer before any test
+  runs.
+  Fix: also run `test-install.yml` on pull requests that change
+  `action.yml`, with the action taken from the pull request branch.
 
 ### G. Integration script
 
-All in `tests/integration-tests.sh`.
+All in `tests/integration-tests.sh`. The script is a local developer
+tool. It is not part of CI, by decision. It was only ever used with
+existing keys or AWS default keys.
 
 * **G1** Medium `[src]` lines 450 and 618. `setup_kms_keys` and
   `create_kms_keys` are called but not defined. Answering yes to key
   creation aborts the script.
-  Fix: write one function that creates both keys and sets
-  `KMS_KEYS_CREATED=true`, or remove the option.
+  Fix (decided): remove the option to create keys. Support AWS
+  default keys and existing keys (`PRIMARY_KEY_ID`,
+  `REPLICA_KEY_ID`) only. Remove `KMS_KEYS_CREATED`, `cleanup_kms`
+  and the cost warnings with it.
 * **G2** Medium `[src]` lines 773, 883, 891. `USE_CUSTOM_KMS` holds
-  `true` or `false`, but the tests match `^[Yy]$`. The custom key
-  tests and their cleanup never run.
-  Fix: compare with `true`.
+  `true` or `false`, but the tests match `^[Yy]$`. The tests with
+  existing keys and their cleanup never ran. The test at line 776
+  also builds a key ARN and uses `--replica`. With single-Region
+  keys that cannot pass (C5).
+  Fix: compare with `true`. Use separate create commands per Region
+  for single-Region keys, or require multi-Region keys.
 * **G3** Low `[src]` line 156. `cleanup_kms` is called without its
   Region argument.
-  Fix: call it once per Region.
+  Fix: removed together with G1.
 * **G4** Low `[src]`. Five functions are unused: `check_var`,
   `prompt_yes_no`, `check_existing_kms_keys`, `get_kms_config`,
   `validate_iam_principal`.
@@ -413,7 +514,7 @@ All in `tests/integration-tests.sh`.
 * **G6** Low `[src]` lines 352 and 507. The test policy allows KMS
   actions on every customer managed KMS key in the account. For SSO
   roles the trust policy falls back to the account root.
-  Fix: limit the statement to the two test keys and `alias/aws/ssm`.
+  Fix: limit the statement to the given keys and `alias/aws/ssm`.
   Document the root fallback.
 * **G7** Medium `[src]`. Read tests check only the exit code. Wrong
   output passes.
@@ -431,58 +532,187 @@ All in `tests/integration-tests.sh`.
   `--file "~/.my-secret"` in quotes creates a directory named `~`.
   `--upper "false"` does not set the flag, bool flags need
   `--upper=false` (pflag `bool.go:56`). The result is `MY__SECRET`,
-  the README shows `my_secret`.
+  the README shows `my_secret`. After B3 the result is `SECRET`.
 * **H3** Low `[src]`. Log levels `fatal` and `panic` do not exist.
 * **H4** Low `[src]`. Action examples pin `@v0.5.0`.
-* **H5** Low `[src]`. The Region text and the `env` override text must
-  follow decisions B8 and B3.
+* **H5** Low `[src]`. The Region text must follow B8: name `--region`,
+  the config file and `AWS_REGION` only. The config reference must
+  lose `prefix` and `output` (B4) and state the prefix rule (B3).
 
 Fix for all: correct the text in one docs step after the code fixes.
 
-## Decisions needed
+### X. Repo build-helper-scripts
 
-Each row needs a yes or a different choice before its step starts.
+Paths are relative to `wombelix/build-helper-scripts` at `7ea23bf`.
+
+* **X1** Medium `[src]`
+  `.github/actions/load-ssm-secrets/action.yml:43`. The action runs
+  `params2env read` without `--format`. The default format is `env`,
+  which prints `export NAME="value"` to the job log, unmasked. The
+  secrets stay hidden only if the calling repo's `.params2env.yaml`
+  sets `format: github-env`. This is High for any caller without
+  that line.
+  Fix: run `params2env read --format github-env`.
+* **X2** Medium `[src]` `.github/actions/sftp-deploy/action.yml:51`.
+  `set sftp:auto-confirm yes` accepts any SSH host key. The login
+  uses a password, so a machine in the path can capture it.
+  Fix: add an input with the expected host key, write it to a
+  `known_hosts` file and remove the auto-confirm.
+* **X3** Medium `[src]` `.github/workflows/mirror.yml:18-21`.
+  `mirror_sourcehut` defaults to `true`. `git_mirror_many` returns 1
+  when one remote fails. Once the sr.ht repos are removed, every
+  mirror run in every repo fails.
+  Fix: set the default to `false` before the removal. Then remove
+  the input, the sr.ht host keys (`_global.sh:63-73`) and the remote
+  (`mirror.yml:97-99`).
+* **X4** Low `[src]` `mirror.yml:66`, `load-ssm-secrets/action.yml:39`.
+  Both use `wombelix/params2env@main`, which installs the latest
+  release. Any change or release reaches all repos at once. This
+  was accepted while things moved fast.
+  Fix (decided, later): pin to a release tag once params2env and the
+  actions are stable. Third-party actions here
+  (`actions/checkout@v7`, `aws-actions/configure-aws-credentials@v6`)
+  get SHA pins as in F5.
+* **X5** Low `[src]` `mirror.yml:71`, `89-98`. `${{ inputs.* }}` and
+  `${{ github.event.repository.name }}` are expanded inside `run`
+  scripts. Same pattern as F3. The inputs come from your own
+  workflows, so the risk is low.
+  Fix: pass them through `env:`.
+* **X6** Low `[src]` `mirror.yml:78`. The SSH key file is created
+  with default permissions and restricted afterwards. The SSH key
+  also stays in `GITHUB_ENV` for all later steps.
+  Fix: set `umask 077` before writing the file.
+* **X7** Low `[src]` `.github/actions/pre-commit/action.yml`. On any
+  event other than `pull_request` the base and head values are
+  empty and pre-commit fails with an unclear error. `pipx install
+  pre-commit` takes whatever version is current.
+  Fix: fail early with a clear message when the event is not a pull
+  request. Pin the pre-commit version.
+* **X8** Low `[src]` `git-mirror.sh:75-77`. The error message spans
+  three lines without line continuation, so only the first line is
+  printed. `echoerr` (`_global.sh:7-10`) calls `exit`, which ends
+  the shell that sourced the file.
+  Fix: join the message lines. Use `return 1` in sourced functions.
+* **X9** Low `[src]` `sftp-deploy/action.yml:53-64`. The lftp command
+  is one string built from the inputs `source` and `exclude`. A `;`
+  in an input adds lftp commands.
+  Fix: reject inputs that contain `;` or a newline.
+* **X10** Low `[src]` `README.md`. The three actions, the reusable
+  workflow and the scripts are not documented. The repo does not run
+  its own pre-commit action on pull requests.
+  Fix: add a usage section per action. Add the workflow from T2.
+* **X11** Low `[src]` `.markdownlint.yaml:12`,
+  `.pre-commit-config.yaml`. Same drift from `tpl` as D9, and older
+  hook versions.
+  Fix: sync with `tpl`.
+* **X12** Low `[open]` `_global.sh:27-73`. The pinned SSH host keys
+  were last compared on 2024-10-27 (GitHub, GitLab, Codeberg) and
+  2025-07-06 (sr.ht).
+  Fix: compare them with the published keys again.
+
+### T. Repo tpl
+
+Paths are relative to `wombelix/tpl` at `9d37aa3`.
+
+* **T1** Low `[src]` `Taskfile.yml`. The file is untracked. It holds
+  Go tasks (`build`, `test`, `test-race`, `lint`, `check`). The
+  template is meant for any kind of project.
+  Fix: open decision, see [Decisions](#decisions).
+* **T2** Low `[src]` `.github/workflows/`. The template has a mirror
+  workflow but none for pull requests.
+  Fix: after F1 works here, add a `pre-commit.yml` workflow that
+  uses the action from `build-helper-scripts`.
+* **T3** Low `[src]` `.pre-commit-config.yaml:46-51`. The commented
+  Go block uses the hook `golangci-lint`, which does nothing in CI
+  (D7).
+  Fix: change it to `golangci-lint-full` with the merge-base
+  argument.
+* **T4** Low `[src]`. No Renovate config. The validator hook is
+  commented out.
+  Fix: after E4 works here, add a default `renovate.json` and
+  enable the hook.
+* **T5** Low `[src]`. Template changes do not reach existing repos.
+  Found drift: `.golangci.yml` (D8), `.markdownlint.yaml` (D9, X11),
+  the `check-yaml` arguments and hook versions.
+  Fix: decide on a routine, for example a short list in the `tpl`
+  README of repos to sync after each template change.
+
+## Decisions
+
+Taken on 2026-12-15. The findings above already contain them.
+
+| ID | Decision |
+| -- | -------- |
+| A4 | Map `-` and `.` to `_` in derived env names, then validate. |
+| A7 | Overwrite `--file` for `env`. Append for `github-env`. |
+| A8 | Warn on stderr and document. Never refuse. |
+| B3 | An explicit env name is final, no prefix. |
+| B4 | Remove `prefix`, `output` and per-param `output`. |
+| B8 | Keep the explicit Region rule. Fix help text and README. |
+| C5 | Partitions `aws` and `aws-eusc`. Accept `mrk-` IDs and alias ARNs. Fail early for single-Region IDs with `--replica`. |
+| C9 | Allow flat parameter names. |
+| D6 | One flag registration function per command. |
+| D7 | Hook `golangci-lint-full` with `--new-from-merge-base=origin/main`. |
+| D8 | Adopt the `tpl` lint config. Clean old issues in a late phase. |
+| E1 | `go 1.27.5` in `go.mod`. CI reads the version from there. |
+| E4 | Renovate, not Dependabot. |
+| F1 | CI on pull requests only. Own pre-commit action. No pre-commit.ci. Coverage as information, no threshold. |
+| F5 | SHA pins for third-party actions only. Own repos stay on `main`. |
+| F6 | Add build attestations. |
+| G1 | Remove key creation from the script. The script stays out of CI. |
+| X4 | Pin consumers to a release tag later, once things are stable. |
+| -- | No ADRs in this repo for now. This file is the record. |
+
+Open:
 
 | ID | Question | Recommendation |
 | -- | -------- | -------------- |
-| A4 | Map `-` and `.` in derived env names to `_`, or fail? | Map, then validate. Explicit names are only validated. |
-| A7 | Append or overwrite `--file` output? | Overwrite for `env`. Keep append for `github-env`. |
-| A8 | Warn or refuse when a local config sets `file` or `role`? | Document the trust model only. |
-| B3 | Does `env_prefix` apply to an explicit `env` name? | No. An explicit name is final. Fix the CLI example. |
-| B4 | Remove or implement `prefix`, `output`? | Remove. |
-| B8 | Use the AWS SDK default Region chain? | Yes, when no flag and no config Region is set. |
-| C5 | Which KMS identifiers to accept? | All partitions, `mrk-` IDs, alias ARNs. Rewrite the Region only for `mrk-` ARNs, else fail early with a hint. |
-| C9 | Allow root-level parameter names? | Yes. |
-| D6 | Refactor flag setup to remove test duplicates? | No, leave it. |
-| E1 | Go version in `go.mod`? | `go 1.27.5`, CI reads it from `go.mod`. |
-| F6 | Add build attestations? | Yes. Free for public repos. Keep the checksum file name. |
+| T1 | Add the Go Taskfile to `tpl`? | No. Keep Go tasks in Go repos (F8) and delete the untracked file. |
+| T5 | Which routine keeps repos in sync with `tpl`? | A repo list in the `tpl` README. |
 
-Notes on F6: GoReleaser documents `actions/attest@v4` with
-`subject-checksums` after the release step. It needs the permissions
-`id-token: write` and `attestations: write`. The action then runs
-`gh attestation verify <archive> -R wombelix/params2env`. Do not rename
-the checksum file. Older action versions download it by its current
-name.
+## Breaking changes for users
+
+These fixes change behavior. They need changelog entries and a major
+or minor version bump by your release rules.
+
+* A1: `env` output uses single quotes instead of double quotes.
+* A4: derived names change, `DB-PASSWORD` becomes `DB_PASSWORD`.
+  Invalid explicit names become an error.
+* A7: `--file` with the `env` format overwrites instead of appends.
+* B1: config `role` and `--region` now apply to batch read.
+* B3: `--env` and config `env` no longer get the prefix.
+* B4, B6: `prefix`, `output` and unknown config keys become errors.
+* B7, B9: stray arguments and unknown log levels become errors.
+* C1: piped input is read completely, not only the first line.
+* C5: a single-Region KMS ID with `--replica` fails before any write.
+* E1: building from source needs Go 1.27.5.
+
+Before the release, check the `.params2env.yaml` of every repo that
+uses the `load-ssm-secrets` action against B1, B4 and B6.
 
 ## Improvement plan
 
 Rules for every step:
 
 * One step has one purpose and changes as few files as possible.
+* Work happens on a branch with a pull request, so CI can report.
 * Code changes use TDD: failing test first, then the minimal fix.
   Go tests are table-driven.
 * After each step run: `gofmt -l .`, `go vet ./...`,
   `golangci-lint run ./...`, `go test -race ./...`. A step is done
   when it adds no new failure.
+* New and changed code follows the `tpl` lint rules from phase 1 on.
 * Workflow and action changes can only be proven on GitHub. See
   [Deferred tasks](#deferred-tasks).
 
 ### Phase 1: baseline
 
 1. D1: format all Go files.
-2. D3, D4, A9: clean the remaining lint findings.
-3. D2: move test helpers out of the release binary.
-4. F1, F9, D7: add the CI workflow and fix the actionlint findings.
+2. D8: adopt the `tpl` lint config with the allow list.
+3. D7, D9: change the Go lint hook and the markdownlint key.
+4. D3, A9: remove `osExit`, add the two `nolint` reasons.
+5. D2: move test helpers out of the release binary.
+6. F1, F9: add the CI workflow and fix the actionlint findings.
 
 ### Phase 2: output security
 
@@ -495,47 +725,84 @@ Rules for every step:
 
 ### Phase 3: config and behavior
 
-1. B1, D5: one merge path for single and batch read.
-2. B2: `upper` precedence.
-3. B3, B4: prefix rule and unused fields.
-4. B5: validate merged values in all four commands.
-5. B8, C8: Region resolution, shared helper.
-6. G8, then B6: strict YAML keys.
-7. B7, B9: reject stray arguments and unknown log levels.
-8. B10: error code checks.
+1. D6: flag registration functions.
+2. B1, D5: one merge path for single and batch read.
+3. B2: `upper` precedence.
+4. B3, B4: prefix rule and unused fields.
+5. B5: validate merged values in all four commands.
+6. C8, B8: shared Region helper, corrected help text.
+7. G8, then B6: strict YAML keys.
+8. B7, B9: reject stray arguments and unknown log levels.
+9. B10: error code checks.
+10. A8: warning for local config with `file` or `role`.
 
-### Phase 4: write commands
-
-1. C1: read all of stdin.
-2. C2, C3: description handling and existence check.
-3. C5, C9: KMS and name validation.
-4. C4: clearer replica errors.
-5. C6: context, timeout and client reuse.
-
-### Phase 5: toolchain and supply chain
+### Phase 4: toolchain
 
 1. E1: Go version in `go.mod`.
 2. E2, E3: module updates.
-3. F2, F5: release workflow hardening and SHA pins.
-4. F3, F7: action input handling and latest release lookup.
-5. F4: ARM64 test runner.
-6. F6: attestations in release and action.
-7. E4: Dependabot.
-8. F8: Taskfile cleanup.
 
-### Phase 6: integration script and docs
+### Phase 5: write commands
+
+1. C1: read all of stdin.
+2. C2, C3: description handling and existence check.
+3. C5, C9, C10: KMS, name and Region validation.
+4. C4: clearer replica errors.
+5. C6: context, timeout and client reuse.
+
+### Phase 6: release and supply chain
+
+1. F2, F5: release workflow hardening and SHA pins.
+2. F3, F7: action input handling and latest release lookup.
+3. F4, F10: ARM64 runner and action test on pull requests.
+4. F6: attestations in release and action.
+5. E4: Renovate config and validator hook.
+6. F8: Taskfile cleanup.
+
+### Phase 7: old lint issues
+
+One step per group, each with the tests still passing.
+
+1. D4: errcheck, gosec, usetesting and thelper in tests.
+2. noinlineerr: split `if err := f(); err != nil` into two lines.
+3. revive and perfsprint.
+4. gocognit, nestif, govet and modernize.
+
+### Phase 8: integration script, docs and release
 
 1. G1, G2, G3: KMS path of the script.
 2. G4, G5, G6: cleanup, validation and policy scope.
 3. G7: value checks in the script.
-4. H1 to H5, C7, A8: README.
-5. Publish a release (fixes E5), then work through the deferred tasks.
+4. H1 to H5, C7: README. Changelog with the breaking changes.
+5. Publish a release (fixes E5), then work through the deferred
+   tasks.
+
+### Track X: build-helper-scripts
+
+Independent of the phases above. X1 and X3 should not wait.
+
+1. X1: explicit `--format github-env`.
+2. X3: sr.ht default off, later removal.
+3. X2, X9: host key check and input validation for SFTP.
+4. X7: clear error and version pin in the pre-commit action. Needed
+   before F1 relies on it.
+5. X5, X6, X8: workflow and script hardening.
+6. X10, X11: docs, own pull request workflow, sync with `tpl`.
+7. X4: release tag pins, when things are stable.
+
+### Track T: tpl
+
+After the matching item works in this repo.
+
+1. T3: Go lint hook pattern (after D7).
+2. T2: pull request workflow (after F1).
+3. T4: Renovate defaults (after E4).
+4. T1, T5: Taskfile decision and sync routine.
 
 ## Deferred tasks
 
 These could not be done in the review environment.
 
-1. **Real AWS run.** Run `tests/integration-tests.sh` after phase 6
+1. **Real AWS run.** Run `tests/integration-tests.sh` after phase 8
    step 3. It needs AWS credentials, two Regions and the variables
    named in the README. It must also answer:
    * C2: does an empty `Description` on overwrite clear the stored
@@ -544,14 +811,26 @@ These could not be done in the review environment.
      neither is sent? AWS docs do not say.
    * A1 to A3: do values with `$`, backticks, quotes and newlines
      survive create, read, `eval` and a `GITHUB_ENV` file unchanged?
-2. **GitHub run of the workflows.** After phase 5, check on GitHub
-   that CI passes, the ARM64 job runs on an ARM runner, the action
-   rejects a bad `version` input, and `gh attestation verify` passes
-   for a release archive.
-3. **E5 check.** After the next release, run
+2. **GitHub run of the workflows.** After phases 1 and 6, check on
+   GitHub that the pre-commit job works with its Docker hooks, the
+   ARM64 job runs on an ARM runner, the action rejects a bad
+   `version` input, and `gh attestation verify` passes for a release
+   archive.
+3. **Mirror run after the release.** The mirror workflow reads a
+   multi-line SSH key through `github-env` (A3). Check one mirror run
+   in any repo right after the release.
+4. **Consumer configs.** Check every repo that uses
+   `load-ssm-secrets` for `format: github-env` (X1) and for the keys
+   named under [Breaking changes](#breaking-changes-for-users).
+5. **E5 check.** After the release, run
    `go install github.com/wombelix/params2env@latest` on a clean
    machine.
-4. **Workflow lockfiles.** GitHub documents a lockfile
+6. **European Sovereign Cloud.** After C5, C10 and E3, test read and
+   create in `eusc-de-east-1`. The docs read for this review do not
+   state that SSM, KMS and STS are available there.
+7. **SSH host keys (X12).** Compare the pinned keys with the pages
+   named in `_global.sh`.
+8. **Workflow lockfiles.** GitHub documents a lockfile
    (`.github/workflows/actions.lock`, `gh actions-lock`) as stronger
    than SHA pins. Its release status was not stated. Evaluate it
    after F5.
@@ -567,7 +846,7 @@ Library source, in the Go module cache (`go env GOMODCACHE`):
 * aws-sdk-go-v2 config v1.29.6: `env_config.go:36`
   (`AWS_DEFAULT_REGION`).
 * aws-sdk-go-v2 v1.36.1: `aws/retry/standard.go:60` (throttle error
-  codes).
+  codes). Its partition data has no `aws-eusc` entry.
 
 Vendor docs, read on 2026-12-15:
 
@@ -587,6 +866,21 @@ Vendor docs, read on 2026-12-15:
   <https://goreleaser.com/customization/attestations/>
 * golangci-lint hooks:
   <https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/.pre-commit-hooks.yaml>
+* golangci-lint new-issue options and FAQ:
+  <https://golangci-lint.run/docs/configuration/cli/>,
+  <https://golangci-lint.run/docs/welcome/faq/>
+* markdownlint MD013 parameters:
+  <https://github.com/DavidAnson/markdownlint/blob/main/doc/md013.md>
+* pre-commit.ci limits: <https://pre-commit.ci/>,
+  <https://github.com/pre-commit-ci/issues/issues/11>,
+  <https://github.com/pre-commit-ci/issues/issues/55>
+* Renovate managers and presets:
+  <https://docs.renovatebot.com/modules/manager/pre-commit/>,
+  <https://docs.renovatebot.com/modules/manager/github-actions/>,
+  <https://docs.renovatebot.com/modules/manager/gomod/>,
+  <https://docs.renovatebot.com/config-validation/>
+* AWS partition data with `aws-eusc` and `eusc-de-east-1`:
+  <https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/internal/endpoints/awsrulesfn/partitions.json>
 * SSM PutParameter:
   <https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_PutParameter.html>
 * SSM common errors:
