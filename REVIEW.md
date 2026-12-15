@@ -361,8 +361,10 @@ Each `[run]` finding below names the command that shows it.
   name this module, `github.com/aws/`, `github.com/spf13/cobra`,
   `golang.org/x/term` and `gopkg.in/yaml.v3`.
   Fix (decided): adopt the `tpl` config with that allow list. With
-  D7 only changed lines are checked in a pull request, so the old
-  issues can be cleaned in a later phase.
+  D7 only changed lines are checked in a pull request. Phases 2 to
+  6 fix old issues only where they rewrite code. Phase 7 cleans the
+  rest. D8 is closed when a full `golangci-lint run ./...` reports
+  nothing.
 * **D9** Low `[doc]` `.markdownlint.yaml:12`. The option
   `ignore_code_blocks` belongs to the older Ruby tool. markdownlint
   (used by markdownlint-cli2) does not know it, so code blocks are
@@ -469,7 +471,7 @@ Each `[run]` finding below names the command that shows it.
 * **F8** Low `[doc]` `Taskfile.yml:33-37`. The comment mentions sr.ht.
   `git push -o skip-ci` is not a GitHub mechanism.
   Fix: remove both. Add the tasks `test-race`, `lint` and `check`,
-  with the names used in the `tpl` draft (T1), plus `vuln`.
+  plus `vuln`.
 * **F9** Low `[run]` `.github/workflows/test-install.yml:31`.
   actionlint reports SC1007 (`GH_PAGER= gh`) and SC2086 twice
   (unquoted `$GITHUB_ENV`).
@@ -480,6 +482,7 @@ Each `[run]` finding below names the command that shows it.
   runs.
   Fix: also run `test-install.yml` on pull requests that change
   `action.yml`, with the action taken from the pull request branch.
+  The consumers move from `main` to a release tag later (X4).
 
 ### G. Integration script
 
@@ -552,12 +555,15 @@ Paths are relative to `wombelix/build-helper-scripts` at `7ea23bf`.
   secrets stay hidden only if the calling repo's `.params2env.yaml`
   sets `format: github-env`. This is High for any caller without
   that line.
-  Fix: run `params2env read --format github-env`.
+  Fix: first take a closer look at how the action calls params2env
+  and how the calling repos are configured. Candidate fix: run
+  `params2env read --format github-env`.
 * **X2** Medium `[src]` `.github/actions/sftp-deploy/action.yml:51`.
   `set sftp:auto-confirm yes` accepts any SSH host key. The login
   uses a password, so a machine in the path can capture it.
   Fix: add an input with the expected host key, write it to a
   `known_hosts` file and remove the auto-confirm.
+  Status: known. Handled separately, not part of this plan.
 * **X3** Medium `[src]` `.github/workflows/mirror.yml:18-21`.
   `mirror_sourcehut` defaults to `true`. `git_mirror_many` returns 1
   when one remote fails. Once the sr.ht repos are removed, every
@@ -565,12 +571,14 @@ Paths are relative to `wombelix/build-helper-scripts` at `7ea23bf`.
   Fix: set the default to `false` before the removal. Then remove
   the input, the sr.ht host keys (`_global.sh:63-73`) and the remote
   (`mirror.yml:97-99`).
+  Status: known. Handled separately, not part of this plan.
 * **X4** Low `[src]` `mirror.yml:66`, `load-ssm-secrets/action.yml:39`.
   Both use `wombelix/params2env@main`, which installs the latest
   release. Any change or release reaches all repos at once. This
   was accepted while things moved fast.
-  Fix (decided, later): pin to a release tag once params2env and the
-  actions are stable. Third-party actions here
+  Fix (decided, later): `main` stays until the items of this review
+  are done, because it speeds things up. Then pin to a release tag
+  with its commit hash. Third-party actions here
   (`actions/checkout@v7`, `aws-actions/configure-aws-credentials@v6`)
   get SHA pins as in F5.
 * **X5** Low `[src]` `mirror.yml:71`, `89-98`. `${{ inputs.* }}` and
@@ -616,8 +624,9 @@ Paths are relative to `wombelix/tpl` at `9d37aa3`.
 
 * **T1** Low `[src]` `Taskfile.yml`. The file is untracked. It holds
   Go tasks (`build`, `test`, `test-race`, `lint`, `check`). The
-  template is meant for any kind of project.
-  Fix: open decision, see [Decisions](#decisions).
+  template is meant for any kind of project. It got there by
+  accident.
+  Fix (decided): do not add it. Delete the untracked file.
 * **T2** Low `[src]` `.github/workflows/`. The template has a mirror
   workflow but none for pull requests.
   Fix: after F1 works here, add a `pre-commit.yml` workflow that
@@ -634,8 +643,10 @@ Paths are relative to `wombelix/tpl` at `9d37aa3`.
 * **T5** Low `[src]`. Template changes do not reach existing repos.
   Found drift: `.golangci.yml` (D8), `.markdownlint.yaml` (D9, X11),
   the `check-yaml` arguments and hook versions.
-  Fix: decide on a routine, for example a short list in the `tpl`
-  README of repos to sync after each template change.
+  Fix: no routine for now, repos are synced by hand. A static
+  script does not fit, because target repos have local changes that
+  must be kept. Idea for later: a skill in the `tpl` repo that does
+  the sync with AI help.
 
 ## Decisions
 
@@ -660,15 +671,15 @@ Taken on 2026-12-15. The findings above already contain them.
 | F5 | SHA pins for third-party actions only. Own repos stay on `main`. |
 | F6 | Add build attestations. |
 | G1 | Remove key creation from the script. The script stays out of CI. |
-| X4 | Pin consumers to a release tag later, once things are stable. |
+| T1 | No Taskfile in `tpl`. Delete the untracked file. |
+| T5 | No sync routine now. Consider a sync skill in `tpl` later. |
+| X1 | Look closer at the action and its callers before fixing. |
+| X2 | Known. Handled separately, not part of this plan. |
+| X3 | Known. Handled separately, not part of this plan. |
+| X4 | `main` stays for now. Release tag with hash after this review. |
 | -- | No ADRs in this repo for now. This file is the record. |
 
-Open:
-
-| ID | Question | Recommendation |
-| -- | -------- | -------------- |
-| T1 | Add the Go Taskfile to `tpl`? | No. Keep Go tasks in Go repos (F8) and delete the untracked file. |
-| T5 | Which routine keeps repos in sync with `tpl`? | A repo list in the `tpl` README. |
+No decision is open.
 
 ## Breaking changes for users
 
@@ -778,16 +789,17 @@ One step per group, each with the tests still passing.
 
 ### Track X: build-helper-scripts
 
-Independent of the phases above. X1 and X3 should not wait.
+Independent of the phases above. X1 should not wait. X2 and X3 are
+handled separately and are not steps here.
 
-1. X1: explicit `--format github-env`.
-2. X3: sr.ht default off, later removal.
-3. X2, X9: host key check and input validation for SFTP.
-4. X7: clear error and version pin in the pre-commit action. Needed
+1. X1: closer look at the action and the calling repos, then the
+   fix.
+2. X7: clear error and version pin in the pre-commit action. Needed
    before F1 relies on it.
-5. X5, X6, X8: workflow and script hardening.
-6. X10, X11: docs, own pull request workflow, sync with `tpl`.
-7. X4: release tag pins, when things are stable.
+3. X9: input validation for SFTP.
+4. X5, X6, X8: workflow and script hardening.
+5. X10, X11: docs, own pull request workflow, sync with `tpl`.
+6. X4: release tag with hash, after phase 8.
 
 ### Track T: tpl
 
@@ -796,7 +808,8 @@ After the matching item works in this repo.
 1. T3: Go lint hook pattern (after D7).
 2. T2: pull request workflow (after F1).
 3. T4: Renovate defaults (after E4).
-4. T1, T5: Taskfile decision and sync routine.
+4. T1: delete the untracked Taskfile.
+5. T5: later, consider a sync skill.
 
 ## Deferred tasks
 
