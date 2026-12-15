@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/wombelix/params2env/internal/logger"
 	"github.com/spf13/cobra"
+	"github.com/wombelix/params2env/internal/logger"
 )
 
 var (

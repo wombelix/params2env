@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
 	"github.com/spf13/cobra"
+	"github.com/wombelix/params2env/internal/aws"
 )
 
 func containsString(s, substr string) bool {

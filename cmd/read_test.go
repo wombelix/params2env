@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
-	"github.com/wombelix/params2env/internal/config"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/spf13/cobra"
+	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/config"
 )
 
 type readTestSetup struct {

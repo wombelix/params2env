@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/wombelix/params2env/internal/aws"
 )
 
 type deleteFlags struct {
@@ -206,12 +206,12 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 	defer ts.cleanup()
 
 	tests := []struct {
-		name           string
-		flags          deleteFlags
-		primaryError   error
-		replicaError   error
-		wantErr        bool
-		errorContains  string
+		name          string
+		flags         deleteFlags
+		primaryError  error
+		replicaError  error
+		wantErr       bool
+		errorContains string
 	}{
 		{
 			name: "replica_not_found_should_fail",
@@ -220,7 +220,7 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				region:  "us-west-2",
 				replica: "eu-west-1",
 			},
-			primaryError:  nil, // Primary deletion succeeds
+			primaryError:  nil,                        // Primary deletion succeeds
 			replicaError:  &types.ParameterNotFound{}, // Replica not found
 			wantErr:       true,
 			errorContains: "not found in replica region",

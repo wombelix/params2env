@@ -9,9 +9,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/wombelix/params2env/internal/aws"
 )
 
 type modifyFlags struct {

@@ -11,9 +11,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
-	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
 type createFlags struct {

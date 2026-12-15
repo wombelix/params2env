@@ -458,13 +458,13 @@ func TestStringContains(t *testing.T) {
 		substr string
 		want   bool
 	}{
-		{"hello world", "hello", true},       // at start
-		{"hello world", "world", true},       // at end
-		{"hello world", "lo wo", true},       // in middle
-		{"hello world", "xyz", false},        // not present
-		{"", "hello", false},                 // empty string
-		{"hello", "", false},                 // empty substr (strings.Contains returns true, but we want false for safety)
-		{"hello", "hello", true},             // exact match
+		{"hello world", "hello", true},                           // at start
+		{"hello world", "world", true},                           // at end
+		{"hello world", "lo wo", true},                           // in middle
+		{"hello world", "xyz", false},                            // not present
+		{"", "hello", false},                                     // empty string
+		{"hello", "", false},                                     // empty substr (strings.Contains returns true, but we want false for safety)
+		{"hello", "hello", true},                                 // exact match
 		{"prefix: error message: suffix", "error message", true}, // realistic middle case
 	}
 

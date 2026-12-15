@@ -10,9 +10,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/wombelix/params2env/internal/aws"
 )
 
 func setupExecuteTest(t *testing.T) func() {

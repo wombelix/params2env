@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
 	"github.com/wombelix/params2env/internal/validation"
-	"github.com/spf13/cobra"
 )
 
 var (
