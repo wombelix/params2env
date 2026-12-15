@@ -20,6 +20,7 @@ the order of work. Nothing in the code was changed during the review.
 * [Decisions](#decisions)
 * [Breaking changes for users](#breaking-changes-for-users)
 * [Improvement plan](#improvement-plan)
+* [Status](#status)
 * [Deferred tasks](#deferred-tasks)
 * [Sources](#sources)
 
@@ -715,6 +716,10 @@ Rules for every step:
 * New and changed code follows the `tpl` lint rules from phase 1 on.
 * Workflow and action changes can only be proven on GitHub. See
   [Deferred tasks](#deferred-tasks).
+* Each step updates its row and the `Next step` line in
+  [Status](#status).
+* Steps of Track X and Track T are done trunk based in the clones
+  `../build-helper-scripts` and `../tpl`.
 
 ### Phase 1: baseline
 
@@ -810,6 +815,76 @@ After the matching item works in this repo.
 3. T4: Renovate defaults (after E4).
 4. T1: delete the untracked Taskfile.
 5. T5: later, consider a sync skill.
+
+## Status
+
+Updated in the same commit as each step. Values: `todo`, `wip`,
+`done`, `skipped`. Notes hold deviations from the plan and the
+check results that differ from the baseline. Rows are in execution
+order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
+phase 2 because its fix depends on A2 and A3.
+
+Next step: 1.1
+
+| Step | IDs | Status | Notes |
+| ---- | --- | ------ | ----- |
+| 1.1 | D1 | todo | |
+| 1.2 | D8 | todo | |
+| 1.3 | D7, D9 | todo | |
+| 1.4 | D3, A9 | todo | |
+| 1.5 | D2 | todo | |
+| X.2 | X7 | todo | |
+| 1.6 | F1, F9 | todo | |
+| 2.1 | A1 | todo | |
+| 2.2 | A2, A3 | todo | |
+| 2.3 | A4 | todo | |
+| 2.4 | A6 | todo | |
+| 2.5 | A5 | todo | |
+| 2.6 | A7 | todo | |
+| X.1 | X1 | todo | |
+| 3.1 | D6 | todo | |
+| 3.2 | B1, D5 | todo | |
+| 3.3 | B2 | todo | |
+| 3.4 | B3, B4 | todo | |
+| 3.5 | B5 | todo | |
+| 3.6 | C8, B8 | todo | |
+| 3.7 | G8, B6 | todo | |
+| 3.8 | B7, B9 | todo | |
+| 3.9 | B10 | todo | |
+| 3.10 | A8 | todo | |
+| 4.1 | E1 | todo | |
+| 4.2 | E2, E3 | todo | |
+| 5.1 | C1 | todo | |
+| 5.2 | C2, C3 | todo | |
+| 5.3 | C5, C9, C10 | todo | |
+| 5.4 | C4 | todo | |
+| 5.5 | C6 | todo | |
+| 6.1 | F2, F5 | todo | |
+| 6.2 | F3, F7 | todo | |
+| 6.3 | F4, F10 | todo | |
+| 6.4 | F6 | todo | |
+| 6.5 | E4 | todo | |
+| 6.6 | F8 | todo | |
+| 7.1 | D4 | todo | |
+| 7.2 | D8 noinlineerr | todo | |
+| 7.3 | D8 revive, perfsprint | todo | |
+| 7.4 | D8 gocognit, nestif, govet, modernize | todo | |
+| 8.1 | G1, G2, G3 | todo | |
+| 8.2 | G4, G5, G6 | todo | |
+| 8.3 | G7 | todo | |
+| 8.4 | H1-H5, C7 | todo | |
+| 8.5 | E5, release | todo | |
+| X.3 | X9 | todo | |
+| X.4 | X5, X6, X8 | todo | |
+| X.5 | X10, X11 | todo | |
+| X.6 | X4 | todo | |
+| T.1 | T3 | todo | |
+| T.2 | T2 | todo | |
+| T.3 | T4 | todo | |
+| T.4 | T1 | todo | |
+| T.5 | T5 | todo | |
+
+Deferred tasks: all open. Mark each one here when done.
 
 ## Deferred tasks
 
