@@ -333,8 +333,12 @@ Each `[run]` finding below names the command that shows it.
   `git.sr.ht/~wombelix/params2env`. The README tells users to run
   `go install github.com/wombelix/params2env@latest`. That path does
   not match the tagged module, so the command is expected to fail
-  until a release after commit `6707dde` exists.
-  Fix: publish a new release. Verify `go install` afterwards.
+  until a release after commit `6707dde` exists. GitHub is the
+  primary location of the repo and the module. The sr.ht mirror
+  still exists but will be removed within the next months. After
+  that, `v0.6.0` has no working `go install` path.
+  Fix: publish a new release before the sr.ht mirror is removed.
+  Verify `go install` afterwards.
 
 ### F. CI, release and the GitHub action
 
