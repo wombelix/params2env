@@ -409,6 +409,11 @@ func appendToFile(filename, content string) error {
 }
 
 func init() {
+	registerReadFlags()
+}
+
+// registerReadFlags registers the flags of the read command.
+func registerReadFlags() {
 	readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required if no parameters defined in config)")
 	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
 	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")

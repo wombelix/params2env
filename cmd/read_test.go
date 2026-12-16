@@ -72,17 +72,7 @@ func (rts *readTestSetup) cleanup() {
 
 func setupReadFlags(t *testing.T, testRoot *cobra.Command) {
 	readCmd.ResetFlags()
-	readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required)")
-	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional)")
-	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
-	readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
-	readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")
-	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var name")
-	readCmd.Flags().StringVar(&readEnvName, "env", "", "Environment variable name")
-	readCmd.Flags().StringVar(&readFormat, "format", "env", "Output format: 'env' or 'github-env'")
-	if err := readCmd.MarkFlagRequired("path"); err != nil {
-		t.Fatalf("Failed to mark path flag as required: %v", err)
-	}
+	registerReadFlags()
 	testRoot.AddCommand(readCmd)
 }
 
@@ -320,14 +310,7 @@ params:
 
 			testRoot := &cobra.Command{Use: "params2env"}
 			readCmd.ResetFlags()
-			readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required if no parameters defined in config)")
-			readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional)")
-			readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
-			readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
-			readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")
-			readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var name")
-			readCmd.Flags().StringVar(&readEnvName, "env", "", "Environment variable name")
-			readCmd.Flags().StringVar(&readFormat, "format", "env", "Output format: 'env' or 'github-env'")
+			registerReadFlags()
 			testRoot.AddCommand(readCmd)
 
 			oldStdout := os.Stdout
@@ -398,14 +381,7 @@ params:
 
 	testRoot := &cobra.Command{Use: "params2env"}
 	readCmd.ResetFlags()
-	readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required if no parameters defined in config)")
-	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional)")
-	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
-	readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
-	readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")
-	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var name")
-	readCmd.Flags().StringVar(&readEnvName, "env", "", "Environment variable name")
-	readCmd.Flags().StringVar(&readFormat, "format", "env", "Output format: 'env' or 'github-env'")
+	registerReadFlags()
 	testRoot.AddCommand(readCmd)
 
 	testRoot.SetArgs([]string{"read", "--path", "/test/param"})

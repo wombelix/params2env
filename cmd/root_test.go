@@ -12,6 +12,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/aws/awstest"
 )
@@ -52,8 +53,7 @@ func setupExecuteTest(t *testing.T) func() {
 func setupRootCmd() {
 	rootCmd.ResetFlags()
 	rootCmd.ResetCommands()
-	rootCmd.PersistentFlags().StringVar(&logLevel, "loglevel", "info", "Log level")
-	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version")
+	registerRootFlags()
 	// reset globals
 	readPath, readRegion, readRole, readFile, readEnvName, readPrefix = "", "", "", "", "", ""
 	readUpper, readFormat, readFormatExplicitSet = true, "env", false
@@ -101,4 +101,114 @@ func captureStderr(f func()) string {
 	_ = w.Close()
 	os.Stderr = stderr
 	return <-outC
+}
+
+func TestRegisterFlags(t *testing.T) {
+	tests := []struct {
+		name         string
+		defaults     map[string]string
+		pathRequired bool
+	}{
+		{
+			name: "create",
+			defaults: map[string]string{
+				"path": "", "value": "", "type": "String", "description": "", "kms": "",
+				"region": "", "role": "", "replica": "", "overwrite": "false",
+			},
+			pathRequired: false,
+		},
+		{
+			name: "modify",
+			defaults: map[string]string{
+				"path": "", "value": "", "description": "", "region": "", "role": "", "replica": "",
+			},
+			pathRequired: true,
+		},
+		{
+			name: "delete",
+			defaults: map[string]string{
+				"path": "", "region": "", "role": "", "replica": "",
+			},
+			pathRequired: true,
+		},
+		{
+			name: "read",
+			defaults: map[string]string{
+				"path": "", "region": "", "role": "", "file": "", "upper": "true",
+				"env-prefix": "", "env": "", "format": "env",
+			},
+			pathRequired: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			command := resetAndRegisterFlags(tt.name)
+			flags := command.Flags()
+
+			for name, want := range tt.defaults {
+				flag := flags.Lookup(name)
+				if flag == nil {
+					t.Errorf("flag --%s not registered", name)
+					continue
+				}
+				if flag.DefValue != want {
+					t.Errorf("flag --%s default = %q, want %q", name, flag.DefValue, want)
+				}
+			}
+
+			_, required := flags.Lookup("path").Annotations[cobra.BashCompOneRequiredFlag]
+			if required != tt.pathRequired {
+				t.Errorf("--path required = %v, want %v", required, tt.pathRequired)
+			}
+		})
+	}
+}
+
+// resetAndRegisterFlags clears the flags of the named command, registers them again and returns the command.
+func resetAndRegisterFlags(name string) *cobra.Command {
+	switch name {
+	case "create":
+		createCmd.ResetFlags()
+		registerCreateFlags()
+		return createCmd
+	case "modify":
+		modifyCmd.ResetFlags()
+		registerModifyFlags()
+		return modifyCmd
+	case "delete":
+		deleteCmd.ResetFlags()
+		registerDeleteFlags()
+		return deleteCmd
+	case "read":
+		readCmd.ResetFlags()
+		registerReadFlags()
+		return readCmd
+	}
+	return nil
+}
+
+func TestRegisterRootFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{name: "loglevel", want: "info"},
+		{name: "version", want: "false"},
+	}
+
+	rootCmd.ResetFlags()
+	registerRootFlags()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			flag := rootCmd.PersistentFlags().Lookup(tt.name)
+			if flag == nil {
+				t.Fatalf("flag --%s not registered", tt.name)
+			}
+			if flag.DefValue != tt.want {
+				t.Errorf("flag --%s default = %q, want %q", tt.name, flag.DefValue, tt.want)
+			}
+		})
+	}
 }

@@ -76,7 +76,8 @@ func (ts *testSetup) setupMockClient(mockClient *awstest.MockSSMClient) {
 }
 
 func (ts *testSetup) setupConfigFile(t *testing.T, content []byte) {
-	if err := os.WriteFile(filepath.Join(ts.tmpDir, ".params2env.yaml"), content, 0600); err != nil {
+	err := os.WriteFile(filepath.Join(ts.tmpDir, ".params2env.yaml"), content, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write config file: %v", err)
 	}
 }
@@ -93,23 +94,10 @@ func buildArgs(command string, flags map[string]string) []string {
 
 func setupCreateFlags() {
 	createCmd.ResetFlags()
-	createCmd.Flags().StringVar(&createPath, "path", "", "Parameter path (required)")
-	createCmd.Flags().StringVar(&createValue, "value", "", "Parameter value")
-	createCmd.Flags().StringVar(&createType, "type", "String", "Parameter type")
-	createCmd.Flags().StringVar(&createDesc, "description", "", "Parameter description")
-	createCmd.Flags().StringVar(&createKMS, "kms", "", "KMS key ID")
-	createCmd.Flags().StringVar(&createRegion, "region", "", "AWS region")
-	createCmd.Flags().StringVar(&createRole, "role", "", "AWS role ARN")
-	createCmd.Flags().StringVar(&createReplica, "replica", "", "Replica region")
-	createCmd.Flags().BoolVar(&createOverwrite, "overwrite", false, "Overwrite existing")
+	registerCreateFlags()
 }
 
 func setupModifyFlags() {
 	modifyCmd.ResetFlags()
-	modifyCmd.Flags().StringVar(&modifyPath, "path", "", "Parameter path (required)")
-	modifyCmd.Flags().StringVar(&modifyValue, "value", "", "Parameter value")
-	modifyCmd.Flags().StringVar(&modifyDesc, "description", "", "Parameter description")
-	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region")
-	modifyCmd.Flags().StringVar(&modifyRole, "role", "", "AWS role ARN")
-	modifyCmd.Flags().StringVar(&modifyReplica, "replica", "", "Replica region")
+	registerModifyFlags()
 }

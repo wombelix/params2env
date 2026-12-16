@@ -40,8 +40,7 @@ across regions and secure string parameters using KMS keys.`,
 )
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&logLevel, "loglevel", "info", "Log level (debug, info, warn, error)")
-	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version information")
+	registerRootFlags()
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		logger.InitLogger(logLevel)
@@ -54,6 +53,12 @@ func init() {
 	rootCmd.AddCommand(deleteCmd)
 
 	rootCmd.InitDefaultCompletionCmd()
+}
+
+// registerRootFlags registers the persistent flags of the root command.
+func registerRootFlags() {
+	rootCmd.PersistentFlags().StringVar(&logLevel, "loglevel", "info", "Log level (debug, info, warn, error)")
+	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version information")
 }
 
 // Execute runs the root command.

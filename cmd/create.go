@@ -295,6 +295,11 @@ func getReplicaKMSKeyID(kmsKeyID, replicaRegion string) (*string, error) {
 }
 
 func init() {
+	registerCreateFlags()
+}
+
+// registerCreateFlags registers the flags of the create command.
+func registerCreateFlags() {
 	createCmd.Flags().StringVar(&createPath, "path", "", "Parameter path (required)")
 	createCmd.Flags().StringVar(&createValue, "value", "", "Parameter value (optional, can be provided via stdin or interactive prompt)")
 	createCmd.Flags().StringVar(&createType, "type", aws.ParameterTypeString, "Parameter type (String or SecureString)")

@@ -210,6 +210,11 @@ func modifyInReplicaRegion() error {
 }
 
 func init() {
+	registerModifyFlags()
+}
+
+// registerModifyFlags registers the flags of the modify command.
+func registerModifyFlags() {
 	modifyCmd.Flags().StringVar(&modifyPath, "path", "", "Parameter path (required)")
 	modifyCmd.Flags().StringVar(&modifyValue, "value", "", "Parameter value (optional, can be provided via stdin or interactive prompt)")
 	modifyCmd.Flags().StringVar(&modifyDesc, "description", "", "Parameter description")

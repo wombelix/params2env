@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.1
+Next step: 3.2
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -843,7 +843,7 @@ Next step: 3.1
 | 2.5 | A5 | done | Check is in `maskValue` in `cmd/read.go`. |
 | 2.6 | A7 | done | New `overwriteFile` in `cmd/read.go`. An existing file keeps its mode, no chmod to 0600. README text stays for 8.4. |
 | X.1 | X1 | done | Action now runs `params2env read --format github-env`. Callers: dominik-wombacher-cc, wombacher-cc, wombacher-it, domain-mgmt. All set `format: github-env`, so nothing leaked. Not fixed here: git-repo-mgmt (`opentofu.yml:55`) and k3s-xlii-cc (`ci.yml:62`) run `params2env read` without `--format` and rely on their config. Added to deferred task 4. |
-| 3.1 | D6 | todo | |
+| 3.1 | D6 | done | Also `registerRootFlags` for the root flags, tested in its own `TestRegisterRootFlags`. Read tests lost the required mark on `--path`, which production never had. No test relied on it. |
 | 3.2 | B1, D5 | todo | |
 | 3.3 | B2 | todo | |
 | 3.4 | B3, B4 | todo | |

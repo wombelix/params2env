@@ -28,13 +28,7 @@ func setupDeleteFlags(t *testing.T) {
 	deleteReplica = ""
 
 	deleteCmd.ResetFlags()
-	deleteCmd.Flags().StringVar(&deletePath, "path", "", "Parameter path (required)")
-	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (optional)")
-	deleteCmd.Flags().StringVar(&deleteRole, "role", "", "AWS role ARN to assume (optional)")
-	deleteCmd.Flags().StringVar(&deleteReplica, "replica", "", "Region to delete the replica from")
-	if err := deleteCmd.MarkFlagRequired("path"); err != nil {
-		t.Fatalf("Failed to mark path flag as required: %v", err)
-	}
+	registerDeleteFlags()
 	testRoot.AddCommand(deleteCmd)
 }
 

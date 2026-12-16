@@ -162,6 +162,11 @@ func deleteInReplicaRegion() error {
 }
 
 func init() {
+	registerDeleteFlags()
+}
+
+// registerDeleteFlags registers the flags of the delete command.
+func registerDeleteFlags() {
 	deleteCmd.Flags().StringVar(&deletePath, "path", "", "Parameter path (required)")
 	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
 	deleteCmd.Flags().StringVar(&deleteRole, "role", "", "AWS role ARN to assume (optional)")
