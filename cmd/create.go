@@ -94,7 +94,7 @@ func validateCreateValues() error {
 	return nil
 }
 
-func runCreate(cmd *cobra.Command, args []string) error {
+func runCreate(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -127,20 +127,9 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	valueProvided := cmd.Flags().Changed("value")
-	if valueProvided && createValue == "" {
-		return errors.New("value cannot be empty")
-	}
-
-	if !valueProvided {
-		value, err := readValueInteractive(createType)
-		if err != nil {
-			return fmt.Errorf("failed to read value: %w", err)
-		}
-		createValue = value
-		if createValue == "" {
-			return errors.New("value cannot be empty")
-		}
+	err = resolveCreateValue(cmd)
+	if err != nil {
+		return err
 	}
 
 	// Check the replica key before the first write.
@@ -159,10 +148,33 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 
 	if createReplica != "" {
-		err := createInReplicaRegion(ctx, replicaKMSKeyID)
+		err = createInReplicaRegion(ctx, replicaKMSKeyID)
 		if err != nil {
 			return fmt.Errorf("parameter '%s' was created in region '%s' but not in replica region '%s': %w", createPath, createRegion, createReplica, err)
 		}
+	}
+
+	return nil
+}
+
+// resolveCreateValue reads the value from stdin if the flag is not set.
+func resolveCreateValue(cmd *cobra.Command) error {
+	valueProvided := cmd.Flags().Changed("value")
+	if valueProvided && createValue == "" {
+		return errors.New("value cannot be empty")
+	}
+
+	if valueProvided {
+		return nil
+	}
+
+	var err error
+	createValue, err = readValueInteractive(createType)
+	if err != nil {
+		return fmt.Errorf("failed to read value: %w", err)
+	}
+	if createValue == "" {
+		return errors.New("value cannot be empty")
 	}
 
 	return nil

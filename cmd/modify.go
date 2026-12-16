@@ -112,11 +112,10 @@ func runModify(cmd *cobra.Command, _ []string) error {
 	}
 
 	if !valueProvided {
-		value, err := readModifyValueInteractive()
+		modifyValue, err = readModifyValueInteractive()
 		if err != nil {
 			return fmt.Errorf("failed to read value: %w", err)
 		}
-		modifyValue = value
 		if modifyValue == "" {
 			return errors.New("value cannot be empty")
 		}
@@ -129,7 +128,7 @@ func runModify(cmd *cobra.Command, _ []string) error {
 	}
 
 	if modifyReplica != "" {
-		err := modifyInReplicaRegion(ctx)
+		err = modifyInReplicaRegion(ctx)
 		if err != nil {
 			return fmt.Errorf("parameter '%s' was modified in region '%s' but not in replica region '%s': %w", modifyPath, modifyRegion, modifyReplica, err)
 		}
