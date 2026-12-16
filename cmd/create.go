@@ -6,10 +6,12 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
@@ -234,7 +236,9 @@ func createInReplicaRegion() error {
 	}
 
 	if err := replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite); err != nil {
-		if replicaKMSKeyID != nil && strings.Contains(err.Error(), "KMS") {
+		var apiErr smithy.APIError
+		isAPIError := errors.As(err, &apiErr)
+		if replicaKMSKeyID != nil && isAPIError && apiErr.ErrorCode() == "InvalidKeyId" {
 			return fmt.Errorf("failed to create parameter in replica region: %w\nHint: if using a single-region KMS key, create a key in the replica region and run separate create commands for each region", err)
 		}
 		return fmt.Errorf("failed to create parameter in replica region: %w", err)

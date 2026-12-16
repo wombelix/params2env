@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/aws/awstest"
@@ -170,7 +172,7 @@ func TestRunRead(t *testing.T) {
 				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
 					return &aws.Client{SSMClient: &awstest.MockSSMClient{
 						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
-							return nil, fmt.Errorf("throttling error")
+							return nil, &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded"}
 						},
 					}}, nil
 				}
@@ -426,8 +428,15 @@ func TestErrorMessageFormatting(t *testing.T) {
 			name:           "throttling_error",
 			paramName:      "/app/config",
 			region:         "us-east-1",
-			mockError:      fmt.Errorf("throttling error occurred"),
+			mockError:      &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded"},
 			expectedFormat: "request throttled for parameter '/app/config' in region 'us-east-1': try again later",
+		},
+		{
+			name:           "param_name_contains_throttle",
+			paramName:      "/app/throttle",
+			region:         "us-east-1",
+			mockError:      errors.New("network timeout"),
+			expectedFormat: "failed to get parameter '/app/throttle' from region 'us-east-1'",
 		},
 		{
 			name:           "generic_error_with_context",

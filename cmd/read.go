@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
@@ -253,7 +254,9 @@ func getParameterValue(paramName, region string) (string, error) {
 		if errors.Is(err, aws.ErrNoAccess) {
 			return "", fmt.Errorf("access denied to parameter '%s' in region '%s': check IAM permissions", paramName, region)
 		}
-		if strings.Contains(err.Error(), "throttl") {
+		var apiErr smithy.APIError
+		isAPIError := errors.As(err, &apiErr)
+		if isAPIError && apiErr.ErrorCode() == "ThrottlingException" {
 			return "", fmt.Errorf("request throttled for parameter '%s' in region '%s': try again later", paramName, region)
 		}
 		return "", fmt.Errorf("failed to get parameter '%s' from region '%s': %w", paramName, region, err)

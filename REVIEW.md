@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.9
+Next step: 3.10
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -851,7 +851,7 @@ Next step: 3.9
 | 3.6 | C8, B8 | done | New `cmd/common.go` with `resolveRegion` and `readFromStdin`. The prompt in `create` for a String value also uses `readFromStdin`, so its error text is now "failed to read from stdin". Batch status line fixed: `paramOutput` holds the path and the resolved Region, and `writeOutput` lost its `params` argument. |
 | 3.7 | G8, B6 | done | New `TestLoadFile`. An empty config file stays valid: `Decode` returns `io.EOF` for it, and `loadFile` accepts that. |
 | 3.8 | B7, B9 | done | `InitLogger` now returns an error, and `--loglevel ""` fails as well. Cobra reports a stray argument as `unknown command "x" for "params2env read"`. The lint hook reported 2 old issues in `internal/logger`, because the files changed. Fixed here: doc comment on `InitLogger`, `t.Helper` in `testLoggerLevel`. |
-| 3.9 | B10 | todo | |
+| 3.9 | B10 | done | Throttle check compares `ThrottlingException`, the KMS hint compares `InvalidKeyId`. Both use `errors.As` with `smithy.APIError`. A real AWS run must confirm the replica KMS error code (deferred task 1). |
 | 3.10 | A8 | todo | |
 | 4.2 | E2, E3 | todo | |
 | 5.1 | C1 | todo | |
@@ -899,6 +899,9 @@ These could not be done in the review environment.
      neither is sent? AWS docs do not say.
    * A1 to A3: do values with `$`, backticks, quotes and newlines
      survive create, read, `eval` and a `GITHUB_ENV` file unchanged?
+   * B10: does create with `--replica` and a KMS key that does not
+     exist in the replica Region fail with `InvalidKeyId` and print
+     the hint?
 2. **GitHub run of the workflows.** After phases 1 and 6, check on
    GitHub that the pre-commit job works with its Docker hooks, the
    ARM64 job runs on an ARM runner, the action rejects a bad

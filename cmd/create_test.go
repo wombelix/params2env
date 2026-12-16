@@ -9,9 +9,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/aws/smithy-go"
 	"github.com/wombelix/params2env/internal/aws/awstest"
 	"github.com/wombelix/params2env/internal/config"
 )
@@ -500,5 +502,56 @@ func TestExplicitEmptyValueFlag(t *testing.T) {
 	}
 	if err != nil && err.Error() != "value cannot be empty" {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestCreateInReplicaRegionKMSHint(t *testing.T) {
+	ts := setupTest(t)
+	defer ts.cleanup()
+
+	tests := []struct {
+		name     string
+		apiErr   error
+		wantHint bool
+	}{
+		{
+			name:     "invalid_key_id",
+			apiErr:   &smithy.GenericAPIError{Code: "InvalidKeyId", Message: "The query key ID isn't valid."},
+			wantHint: true,
+		},
+		{
+			name:     "other_error_mentions_kms",
+			apiErr:   &smithy.GenericAPIError{Code: "ValidationException", Message: "KMS value too long"},
+			wantHint: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts.setupMockClient(&awstest.MockSSMClient{
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+					return nil, tt.apiErr
+				},
+			})
+			createPath = "/test/param"
+			createValue = "test"
+			createType = "SecureString"
+			createKMS = "alias/test"
+			createReplica = "eu-west-1"
+			t.Cleanup(func() {
+				createKMS = ""
+				createReplica = ""
+			})
+
+			err := createInReplicaRegion()
+			if err == nil {
+				t.Fatal("expected error, got none")
+			}
+
+			gotHint := strings.Contains(err.Error(), "Hint:")
+			if gotHint != tt.wantHint {
+				t.Errorf("hint in error = %v, want %v, error: %v", gotHint, tt.wantHint, err)
+			}
+		})
 	}
 }
