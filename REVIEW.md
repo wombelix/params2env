@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 6.3
+Next step: 6.4
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -861,7 +861,7 @@ Next step: 6.3
 | 5.5 | C6 | done | `main.go` builds the context with `signal.NotifyContext` (SIGINT, SIGTERM) and a 5 minute timeout for the whole run. `cmd.Execute(ctx)` calls `rootCmd.ExecuteContext`, commands use `cmd.Context()`. Batch read keeps one client per Region, so a role is assumed once per Region. `getParameterValue` now takes the client. Checked with the binary: SIGINT stops a hung GetParameter call at once. The lint hook reported 6 old issues on changed lines (noinlineerr, revive), fixed here. |
 | 6.1 | F2, F5 | done | Set up Go runs after the tag checkout, so a manual dispatch tests and builds with the tagged `go.mod`. goreleaser is pinned to v2.20.6, not named in the F2 fix. Proof on GitHub is part of deferred task 2. |
 | 6.2 | F3, F7 | done | No test framework for the action script. Verified with pre-commit (actionlint, shellcheck) and a local run of the script with stubbed runner variables. Proof on GitHub is part of deferred task 2. |
-| 6.3 | F4, F10 | todo | |
+| 6.3 | F4, F10 | done | Runners are pinned to `ubuntu-26.04` and `ubuntu-26.04-arm`, not `ubuntu-latest`, so both architectures run the same OS. actionlint v1.7.12 does not know the 26.04 labels, so the new `.github/actionlint.yaml` lists them as extra labels. It affects only the lint, remove it once actionlint knows them. The action is used as `./` after a checkout, so a release tests the action at its tag. Proof on GitHub needs a pull request from `review`. |
 | 6.4 | F6 | todo | |
 | 6.5 | E4 | todo | |
 | 6.6 | F8 | todo | |
