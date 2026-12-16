@@ -868,6 +868,58 @@ func TestGithubEnvEntry(t *testing.T) {
 	}
 }
 
+func TestFormatEnvName(t *testing.T) {
+	tests := []struct {
+		name      string
+		paramPath string
+		envName   string
+		prefix    string
+		cfg       *config.Config
+		upper     bool
+		want      string
+		wantErr   bool
+	}{
+		{name: "derived_dash", paramPath: "/app/db-password", upper: true, want: "DB_PASSWORD"},
+		{name: "derived_dot", paramPath: "/app/db.host", upper: false, want: "db_host"},
+		{name: "derived_leading_digit", paramPath: "/app/1password", wantErr: true},
+		{name: "explicit_valid", paramPath: "/app/x", envName: "MY_VAR", want: "MY_VAR"},
+		{name: "explicit_dash_not_mapped", paramPath: "/app/x", envName: "MY-VAR", wantErr: true},
+		{name: "explicit_semicolon", paramPath: "/app/x", envName: "A;rm -rf /", wantErr: true},
+		{name: "explicit_newline", paramPath: "/app/x", envName: "A\nBASH_ENV", wantErr: true},
+		{name: "flag_prefix_valid", paramPath: "/app/db-password", prefix: "MYAPP", upper: true, want: "MYAPP_DB_PASSWORD"},
+		{name: "flag_prefix_invalid", paramPath: "/app/x", prefix: "MY-APP", wantErr: true},
+		{name: "config_prefix_invalid", paramPath: "/app/x", cfg: &config.Config{EnvPrefix: "A=B"}, wantErr: true},
+	}
+
+	origPrefix := readPrefix
+	origUpper := readUpper
+	defer func() {
+		readPrefix = origPrefix
+		readUpper = origUpper
+	}()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readPrefix = tt.prefix
+			readUpper = tt.upper
+
+			got, err := formatEnvName(tt.paramPath, tt.envName, tt.cfg)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("formatEnvName(%q, %q) expected error, got %q", tt.paramPath, tt.envName, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("formatEnvName(%q, %q) unexpected error: %v", tt.paramPath, tt.envName, err)
+			}
+			if got != tt.want {
+				t.Errorf("formatEnvName(%q, %q) = %q, want %q", tt.paramPath, tt.envName, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGithubEnvRequiresFileDestination(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()

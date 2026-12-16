@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -30,6 +31,8 @@ var (
 	readFormat            string
 	readFormatExplicitSet bool
 )
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type paramOutput struct {
 	name  string
@@ -143,7 +146,10 @@ func handleConfigParameters(cfg *config.Config) error {
 			maskValue(value)
 		}
 
-		name := formatEnvName(param.Name, param.Env, cfg)
+		name, err := formatEnvName(param.Name, param.Env, cfg)
+		if err != nil {
+			return err
+		}
 		outputs = append(outputs, paramOutput{name: name, value: value})
 	}
 
@@ -166,7 +172,10 @@ func handleSingleParameter(cfg *config.Config) error {
 		maskValue(value)
 	}
 
-	name := formatEnvName(readPath, readEnvName, cfg)
+	name, err := formatEnvName(readPath, readEnvName, cfg)
+	if err != nil {
+		return err
+	}
 	outputs := []paramOutput{{name: name, value: value}}
 
 	return writeOutput(outputs, []config.ParamConfig{{Name: readPath}}, cfg)
@@ -259,10 +268,12 @@ func getParameterValue(paramName, paramRegion, defaultRegion string) (string, er
 	return value, nil
 }
 
-func formatEnvName(paramPath, envName string, cfg *config.Config) string {
+func formatEnvName(paramPath, envName string, cfg *config.Config) (string, error) {
 	name := envName
 	if name == "" {
+		// Derived names may contain characters a shell rejects.
 		name = filepath.Base(paramPath)
+		name = strings.NewReplacer("-", "_", ".", "_").Replace(name)
 	}
 
 	if readPrefix != "" {
@@ -275,7 +286,10 @@ func formatEnvName(paramPath, envName string, cfg *config.Config) string {
 		name = strings.ToUpper(name)
 	}
 
-	return name
+	if !envNamePattern.MatchString(name) {
+		return "", fmt.Errorf("invalid environment variable name %q: must match %s", name, envNamePattern)
+	}
+	return name, nil
 }
 
 func writeOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
