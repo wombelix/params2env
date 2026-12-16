@@ -22,6 +22,12 @@ import (
 const commandTimeout = 5 * time.Minute
 
 func main() {
+	os.Exit(run())
+}
+
+// run executes the command and returns the exit code.
+// The deferred calls run before main calls os.Exit.
+func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
@@ -30,6 +36,7 @@ func main() {
 	err := cmd.Execute(ctx)
 	if err != nil {
 		slog.Error("Error executing command", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

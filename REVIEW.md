@@ -786,7 +786,8 @@ One step per group, each with the tests still passing.
 1. D4: errcheck, gosec, usetesting and thelper in tests.
 2. noinlineerr: split `if err := f(); err != nil` into two lines.
 3. revive and perfsprint.
-4. gocognit, nestif, govet, modernize and gocritic.
+4. gocognit, nestif, govet, modernize and gocritic. Done as 7.4a
+   to 7.4e, one linter group each.
 5. D10: split `cmd/read_test.go` and `cmd/create_test.go`. Runs
    after step 1 and before step 2, because step 2 grows the file.
 
@@ -831,7 +832,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 7.4
+Next step: 7.4b
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -876,7 +877,11 @@ Next step: 7.4
 | 7.5 | D10 | done | Move only, checked by comparing the declarations and the sorted body lines before and after, and the count of test runs (226). `create_test.go` was added on request. Shared read helpers moved to the new `cmd/helpers_test.go`. New files: `read_config_test.go`, `read_batch_test.go`, `read_output_test.go`, `read_format_test.go`, `create_replica_test.go`, `create_stdin_test.go`. Lint total stays at 169. |
 | 7.2 | D8 noinlineerr | done | 31 sites, not 22. golangci-lint showed 9 of them only as govet shadow, because it reports one issue per line. Splitting them also fixed 9 govet shadow issues. The `err` of an outer scope is reused where one exists. In `read_test.go` and `read_config_test.go`, `io.Copy` uses a new `copyErr`, because `err` holds the result checked later. Full lint now reports 138 issues. |
 | 7.3 | D8 revive, perfsprint | done | 107 issues, as listed. Unused parameters became `_` in cobra and mock signatures. Our own functions lost them: `cfg` in `writeOutput` and `writeGithubEnvOutput`, `t` in `setupReadFlags` and `setupDeleteFlags`. golangci-lint shows one issue per line, so 93 more unused-parameter hits turned up on the same lines and were fixed too. Doc comments added for all exported names in `internal`. Full lint now reports 31 issues, all for 7.4. The pre-commit hook `golangci-lint-full` fails on 2 old gocognit issues in changed files: `TestRunReadWithConfig` and `TestSecureFilePermissions`. Left for 7.4. |
-| 7.4 | D8 gocognit, nestif, govet, modernize, gocritic | todo | gocritic added in 7.2: `main.go:33` exitAfterDefer, `os.Exit` skips `defer cancel()`. |
+| 7.4a | D8 gocritic | done | Split 7.4 into 7.4a to 7.4e, one linter group each. `main` now calls `os.Exit(run())`, so the deferred `stop` and `cancel` run first. No unit test for `main`, checked by running the binary (approved). |
+| 7.4b | D8 govet, gocognit `runCreate` | todo | |
+| 7.4c | D8 modernize | todo | |
+| 7.4d | D8 nestif `config.go` | todo | |
+| 7.4e | D8 gocognit, nestif in tests | todo | |
 | 8.1 | G1, G2, G3 | todo | |
 | 8.2 | G4, G5, G6 | todo | |
 | 8.3 | G7 | todo | |
