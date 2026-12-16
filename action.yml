@@ -18,6 +18,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        INPUT_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
 
@@ -34,10 +35,15 @@ runs:
 
         OS="${RUNNER_OS,,}"
 
-        VERSION="${{ inputs.version }}"
+        VERSION="$INPUT_VERSION"
+
+        if [ "$VERSION" != "latest" ] && ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version '$VERSION'. Use 'latest' or x.y.z."
+            exit 1
+        fi
 
         if [ "$VERSION" = "latest" ]; then
-            VERSION=$(gh release list --repo wombelix/params2env --limit 1 --json tagName | jq -r '.[0].tagName')
+            VERSION=$(gh release view --repo wombelix/params2env --json tagName --jq '.tagName')
             VERSION="${VERSION#v}"
             echo "Resolved latest release version: $VERSION"
         fi

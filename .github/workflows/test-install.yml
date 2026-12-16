@@ -29,7 +29,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-            LATEST_TAG=$(GH_PAGER='' gh release list --repo wombelix/params2env --limit 1 --json tagName | jq -r '.[0].tagName')
+            LATEST_TAG=$(GH_PAGER='' gh release view --repo wombelix/params2env --json tagName --jq '.tagName')
             echo "LATEST_TAG=$LATEST_TAG" >> "$GITHUB_ENV"
             echo "LATEST_VERSION=${LATEST_TAG#v}" >> "$GITHUB_ENV"
             echo "Latest release: $LATEST_TAG"
