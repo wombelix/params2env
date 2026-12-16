@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 4.2
+Next step: 5.1
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -853,7 +853,7 @@ Next step: 4.2
 | 3.8 | B7, B9 | done | `InitLogger` now returns an error, and `--loglevel ""` fails as well. Cobra reports a stray argument as `unknown command "x" for "params2env read"`. The lint hook reported 2 old issues in `internal/logger`, because the files changed. Fixed here: doc comment on `InitLogger`, `t.Helper` in `testLoggerLevel`. |
 | 3.9 | B10 | done | Throttle check compares `ThrottlingException`, the KMS hint compares `InvalidKeyId`. Both use `errors.As` with `smithy.APIError`. Verified with the AWS CLI in eu-west-1: a missing key ARN, alias or key ID all return `InvalidKeyId`. |
 | 3.10 | A8 | done | New `localConfigWarning` in `internal/config/config.go`. `LoadConfig` prints it with `fmt.Fprintln` to stderr, so `--loglevel` does not hide it. Key names only, no values. README section "Trust model" added now, the rest of the README stays for 8.4. |
-| 4.2 | E2, E3 | todo | |
+| 4.2 | E2, E3 | done | Versions are newer than listed in E3, for example aws-sdk-go-v2 v1.51.0 and ssm v1.86.1. New transitive modules: `aws-sdk-go-v2/service/signin` and `aws-sdk-go-v2/internal/v4a` (from config, credentials, sts). `internal/ini` was removed. govulncheck reports no issues. |
 | 5.1 | C1 | todo | |
 | 5.2 | C2, C3 | todo | |
 | 5.3 | C5, C9, C10 | todo | |
