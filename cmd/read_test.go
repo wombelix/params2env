@@ -21,6 +21,7 @@ import (
 func TestRunRead(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()
+	t.Chdir(t.TempDir()) // --file test.txt is relative
 
 	tests := []struct {
 		name       string

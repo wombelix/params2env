@@ -21,6 +21,7 @@ import (
 func TestRunReadWithConfig(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()
+	t.Chdir(t.TempDir()) // --file test.env is relative. Not HOME, which holds the global config
 
 	mockClient := &awstest.MockSSMClient{
 		GetParamFunc: func(_ context.Context, input *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
@@ -83,8 +84,6 @@ params:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_ = os.Remove("test.env")
-
 			testRoot := &cobra.Command{Use: "params2env"}
 			readCmd.ResetFlags()
 			registerReadFlags()
