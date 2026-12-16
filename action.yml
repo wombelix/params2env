@@ -64,6 +64,18 @@ runs:
         fi
         echo "$CHECKSUM_LINE" | sha256sum -c -
 
+        # Releases before 0.7.0 have no attestations
+        FIRST_ATTESTED="0.7.0"
+        OLDEST=$(printf '%s\n%s\n' "$VERSION" "$FIRST_ATTESTED" | sort -V | head -n 1)
+        if [ "$OLDEST" = "$FIRST_ATTESTED" ]; then
+            echo "Verifying build attestation..."
+            gh attestation verify "${ARCHIVE}" \
+                -R wombelix/params2env \
+                --signer-workflow wombelix/params2env/.github/workflows/release.yml
+        else
+            echo "::notice::params2env ${VERSION} has no build attestation, only the checksum was verified."
+        fi
+
         echo "Extracting and installing params2env..."
         tar xzf "${ARCHIVE}" || { echo "Failed to extract ${ARCHIVE}"; exit 1; }
 
