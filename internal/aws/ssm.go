@@ -71,11 +71,15 @@ var DefaultNewClient NewClientFunc = func(ctx context.Context, region, role stri
 var NewClient = DefaultNewClient // override for tests
 
 func (c *Client) GetParameter(ctx context.Context, name string) (string, error) {
+	return c.getParameter(ctx, name, true)
+}
+
+// Without decryption, a SecureString value stays encrypted and needs no kms:Decrypt.
+func (c *Client) getParameter(ctx context.Context, name string, withDecryption bool) (string, error) {
 	if name == "" {
 		return "", ErrEmptyName
 	}
 
-	withDecryption := true
 	input := &ssm.GetParameterInput{
 		Name:           &name,
 		WithDecryption: &withDecryption,
@@ -115,11 +119,15 @@ func (c *Client) CreateParameter(ctx context.Context, name, value, description s
 	}
 
 	input := &ssm.PutParameterInput{
-		Name:        &name,
-		Value:       &value,
-		Type:        ssmtypes.ParameterType(paramType),
-		Overwrite:   &overwrite,
-		Description: &description,
+		Name:      &name,
+		Value:     &value,
+		Type:      ssmtypes.ParameterType(paramType),
+		Overwrite: &overwrite,
+	}
+
+	// An empty description is not sent, so an overwrite does not clear the stored one
+	if description != "" {
+		input.Description = &description
 	}
 
 	if kmsKeyID != nil && paramType == ParameterTypeSecureString {
@@ -156,7 +164,7 @@ func (c *Client) ModifyParameter(ctx context.Context, name, value, description s
 		return ErrEmptyValue
 	}
 
-	_, err := c.GetParameter(ctx, name)
+	_, err := c.getParameter(ctx, name, false)
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -200,6 +201,20 @@ func TestCreateParameter(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:      "empty description is not sent",
+			paramName: "/test/nodesc",
+			value:     "test-value",
+			paramType: ParameterTypeString,
+			overwrite: true,
+			mockFunc: func(_ context.Context, input *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+				if input.Description != nil {
+					return nil, fmt.Errorf("description sent: %q", *input.Description)
+				}
+				return &ssm.PutParameterOutput{}, nil
+			},
+			wantErr: false,
+		},
+		{
 			name:      "aws error",
 			paramName: "/test/error",
 			value:     "test-value",
@@ -237,6 +252,10 @@ func TestCreateParameter(t *testing.T) {
 func TestModifyParameter(t *testing.T) {
 	// Helper to create a successful GetParamFunc that returns an existing parameter
 	successGetFunc := func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+		// The existence check must not decrypt the value
+		if input.WithDecryption != nil && *input.WithDecryption {
+			return nil, errors.New("existence check requested decryption")
+		}
 		value := "existing-value"
 		return &ssm.GetParameterOutput{
 			Parameter: &types.Parameter{
