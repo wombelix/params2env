@@ -7,8 +7,10 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,7 +94,13 @@ func loadFile(filename string, cfg *Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to read config file %s: %w", sanitizeForLog(filename), err)
 	}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	err = decoder.Decode(cfg)
+	if errors.Is(err, io.EOF) {
+		return nil // empty file
+	}
+	if err != nil {
 		return fmt.Errorf("failed to parse YAML in %s: %w", sanitizeForLog(filename), err)
 	}
 	return nil

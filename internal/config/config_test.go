@@ -371,6 +371,66 @@ func TestConfigFormatValidation(t *testing.T) {
 	}
 }
 
+func TestLoadFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    Config
+		wantErr bool
+	}{
+		{
+			name:    "known keys",
+			content: "region: eu-central-1\nparams:\n  - name: /app/key\n    env: KEY\n",
+			want: Config{
+				Region: "eu-central-1",
+				Params: []ParamConfig{{Name: "/app/key", Env: "KEY"}},
+			},
+		},
+		{
+			name:    "empty file",
+			content: "",
+			want:    Config{},
+		},
+		{
+			name:    "unknown top-level key prefix",
+			content: "prefix: APP\n",
+			wantErr: true,
+		},
+		{
+			name:    "unknown top-level key output",
+			content: "output: stdout\n",
+			wantErr: true,
+		},
+		{
+			name:    "unknown param key tags",
+			content: "params:\n  - name: /app/key\n    tags:\n      Purpose: test\n",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), ".params2env.yaml")
+			err := os.WriteFile(path, []byte(tt.content), 0o600)
+			if err != nil {
+				t.Fatalf("Failed to write config: %v", err)
+			}
+
+			var got Config
+			err = loadFile(path, &got)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("loadFile() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("loadFile() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func boolPtr(b bool) *bool {
 	return &b
 }
