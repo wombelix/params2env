@@ -154,7 +154,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 
 func readValueInteractive(paramType string) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return readFromStdin()
+		return readAllFromStdin()
 	}
 
 	if paramType == aws.ParameterTypeSecureString {
@@ -168,7 +168,7 @@ func readValueInteractive(paramType string) (string, error) {
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
-	return readFromStdin()
+	return readLineFromStdin()
 }
 
 func mergeCreateConfig(cfg *config.Config) {

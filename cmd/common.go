@@ -33,8 +33,8 @@ func resolveRegion(region string) (string, error) {
 	return envRegion, nil
 }
 
-// readFromStdin reads one line from stdin without its line ending.
-func readFromStdin() (string, error) {
+// readLineFromStdin reads one line from stdin without its line ending.
+func readLineFromStdin() (string, error) {
 	reader := bufio.NewReader(os.Stdin)
 	value, err := reader.ReadString('\n')
 	if err != nil && err != io.EOF {
@@ -42,5 +42,22 @@ func readFromStdin() (string, error) {
 	}
 	value = strings.TrimSuffix(value, "\n")
 	value = strings.TrimSuffix(value, "\r")
+	return value, nil
+}
+
+// readAllFromStdin reads all of stdin and removes one trailing line ending.
+func readAllFromStdin() (string, error) {
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return "", fmt.Errorf("failed to read from stdin: %w", err)
+	}
+
+	value := string(data)
+	if before, ok := strings.CutSuffix(value, "\r\n"); ok {
+		return before, nil
+	}
+	if before, ok := strings.CutSuffix(value, "\n"); ok {
+		return before, nil
+	}
 	return value, nil
 }

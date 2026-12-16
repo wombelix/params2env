@@ -141,3 +141,43 @@ func TestRunModify(t *testing.T) {
 		})
 	}
 }
+
+func TestReadModifyValueInteractive(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     string
+		wantValue string
+	}{
+		{name: "single line from stdin", input: "value\n", wantValue: "value"},
+		{name: "multi-line value from stdin", input: "line1\nline2\n", wantValue: "line1\nline2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("Failed to create pipe: %v", err)
+			}
+			_, err = w.WriteString(tt.input)
+			if err != nil {
+				t.Fatalf("Failed to write to pipe: %v", err)
+			}
+			err = w.Close()
+			if err != nil {
+				t.Fatalf("Failed to close pipe: %v", err)
+			}
+
+			oldStdin := os.Stdin
+			os.Stdin = r
+			defer func() { os.Stdin = oldStdin }()
+
+			value, err := readModifyValueInteractive()
+			if err != nil {
+				t.Fatalf("readModifyValueInteractive() error = %v", err)
+			}
+			if value != tt.wantValue {
+				t.Errorf("readModifyValueInteractive() = %q, want %q", value, tt.wantValue)
+			}
+		})
+	}
+}

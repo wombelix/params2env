@@ -428,6 +428,12 @@ func TestReadValueInteractive(t *testing.T) {
 			input:     "secret-value\n",
 			wantValue: "secret-value",
 		},
+		{
+			name:      "multi-line value from stdin",
+			paramType: "SecureString",
+			input:     "line1\nline2\n",
+			wantValue: "line1\nline2",
+		},
 	}
 
 	for _, tt := range tests {

@@ -280,7 +280,7 @@ func TestResolveRegion(t *testing.T) {
 	}
 }
 
-func TestReadFromStdin(t *testing.T) {
+func TestReadLineFromStdin(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -312,12 +312,57 @@ func TestReadFromStdin(t *testing.T) {
 			os.Stdin = r
 			defer func() { os.Stdin = oldStdin }()
 
-			got, err := readFromStdin()
+			got, err := readLineFromStdin()
 			if err != nil {
-				t.Fatalf("readFromStdin() error = %v", err)
+				t.Fatalf("readLineFromStdin() error = %v", err)
 			}
 			if got != tt.want {
-				t.Errorf("readFromStdin() = %q, want %q", got, tt.want)
+				t.Errorf("readLineFromStdin() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReadAllFromStdin(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "all lines kept", input: "first\nsecond\nthird\n", want: "first\nsecond\nthird"},
+		{name: "line ending removed", input: "value\n", want: "value"},
+		{name: "windows line ending removed", input: "first\r\nsecond\r\n", want: "first\r\nsecond"},
+		{name: "only one line ending removed", input: "value\n\n", want: "value\n"},
+		{name: "no line ending", input: "first\nsecond", want: "first\nsecond"},
+		{name: "spaces kept", input: "  value  \n", want: "  value  "},
+		{name: "empty input", input: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("Failed to create pipe: %v", err)
+			}
+			_, err = w.WriteString(tt.input)
+			if err != nil {
+				t.Fatalf("Failed to write to pipe: %v", err)
+			}
+			err = w.Close()
+			if err != nil {
+				t.Fatalf("Failed to close pipe: %v", err)
+			}
+
+			oldStdin := os.Stdin
+			os.Stdin = r
+			defer func() { os.Stdin = oldStdin }()
+
+			got, err := readAllFromStdin()
+			if err != nil {
+				t.Fatalf("readAllFromStdin() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("readAllFromStdin() = %q, want %q", got, tt.want)
 			}
 		})
 	}

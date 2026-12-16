@@ -135,7 +135,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 func readModifyValueInteractive() (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return readFromStdin()
+		return readAllFromStdin()
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
