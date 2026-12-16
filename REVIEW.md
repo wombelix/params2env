@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 6.5
+Next step: 6.6
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -863,7 +863,7 @@ Next step: 6.5
 | 6.2 | F3, F7 | done | No test framework for the action script. Verified with pre-commit (actionlint, shellcheck) and a local run of the script with stubbed runner variables. Proof on GitHub is part of deferred task 2. |
 | 6.3 | F4, F10 | done | Runners are pinned to `ubuntu-26.04` and `ubuntu-26.04-arm`, not `ubuntu-latest`, so both architectures run the same OS. actionlint v1.7.12 does not know the 26.04 labels, so the new `.github/actionlint.yaml` lists them as extra labels. It affects only the lint, remove it once actionlint knows them. The action is used as `./` after a checkout, so a release tests the action at its tag. Proof on GitHub needs a pull request from `review`. |
 | 6.4 | F6 | done | `actions/attest` v4.2.2 attests all archives from the goreleaser checksums file. Job permissions are `id-token: write` and `attestations: write`. `artifact-metadata: write` is left out: storage records need `push-to-registry` and an organization repo. The action also checks `--signer-workflow` for `release.yml`. Releases before 0.7.0 have no attestation, so the action checks only the checksum for them and prints a notice. Checked locally: install of 0.6.0 and `latest`, verify of the 0.6.0 archive fails with 404, verify of a `cli/cli` release passes with the right signer workflow and fails with a wrong one. Proof on GitHub is part of deferred task 2. |
-| 6.5 | E4 | todo | |
+| 6.5 | E4 | done | New `renovate.json5` in the format of `k8s-mgmt`. The `go` rule also has `matchDepTypes: ['golang']`, as in the gomod manager docs. `wombelix/build-helper-scripts` gets `pinDigests: false`, because its reusable workflows follow `main` until that repo has releases. No automerge for now. The validator hook checks the file as global config, which is how the upstream hook works. Proof on GitHub is part of deferred task 2. |
 | 6.6 | F8 | todo | |
 | 7.1 | D4 | todo | |
 | 7.2 | D8 noinlineerr | todo | |
@@ -907,6 +907,9 @@ These could not be done in the review environment.
    default `GITHUB_TOKEN` of a caller repo, also with restricted
    `permissions:`, for example in a repo that uses `load-ssm-secrets`.
    The docs do not say.
+   Enable the Renovate app for this repo and check that the
+   onboarding run reads `renovate.json5` and finds the Go modules,
+   actions and pre-commit hooks (E4).
 3. **Mirror run after the release.** The mirror workflow reads a
    multi-line SSH key through `github-env` (A3). Check one mirror run
    in any repo right after the release.
