@@ -36,8 +36,10 @@ var (
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type paramOutput struct {
-	name  string
-	value string
+	name   string
+	value  string
+	path   string
+	region string
 }
 
 var readCmd = &cobra.Command{
@@ -144,7 +146,16 @@ func validateReadValues(cfg *config.Config) error {
 func handleConfigParameters(cfg *config.Config) error {
 	var outputs []paramOutput
 	for _, param := range cfg.Params {
-		value, err := getParameterValue(param.Name, param.Region, readRegion)
+		region := param.Region
+		if region == "" {
+			region = readRegion
+		}
+		region, err := resolveRegion(region)
+		if err != nil {
+			return err
+		}
+
+		value, err := getParameterValue(param.Name, region)
 		if err != nil {
 			return err
 		}
@@ -157,18 +168,19 @@ func handleConfigParameters(cfg *config.Config) error {
 		if err != nil {
 			return err
 		}
-		outputs = append(outputs, paramOutput{name: name, value: value})
+		outputs = append(outputs, paramOutput{name: name, value: value, path: param.Name, region: region})
 	}
 
-	return writeOutput(outputs, cfg.Params, cfg)
+	return writeOutput(outputs, cfg)
 }
 
 func handleSingleParameter(cfg *config.Config) error {
-	if err := ensureReadRegionIsSet(); err != nil {
+	region, err := resolveRegion(readRegion)
+	if err != nil {
 		return err
 	}
 
-	value, err := getParameterValue(readPath, readRegion, "")
+	value, err := getParameterValue(readPath, region)
 	if err != nil {
 		return err
 	}
@@ -181,9 +193,9 @@ func handleSingleParameter(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	outputs := []paramOutput{{name: name, value: value}}
+	outputs := []paramOutput{{name: name, value: value, path: readPath, region: region}}
 
-	return writeOutput(outputs, []config.ParamConfig{{Name: readPath}}, cfg)
+	return writeOutput(outputs, cfg)
 }
 
 // maskValue prints ::add-mask:: commands for GitHub Actions.
@@ -225,35 +237,7 @@ func mergeReadConfig(cfg *config.Config) {
 	}
 }
 
-func ensureReadRegionIsSet() error {
-	if readRegion == "" {
-		if readRegion = os.Getenv("AWS_REGION"); readRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(readRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
-}
-
-func getParameterValue(paramName, paramRegion, defaultRegion string) (string, error) {
-	region := paramRegion
-	if region == "" {
-		region = defaultRegion
-	}
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-		if region != "" {
-			if err := validation.ValidateRegion(region); err != nil {
-				return "", fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-			}
-		}
-	}
-	if region == "" {
-		return "", fmt.Errorf("AWS region must be specified via config, --region, or AWS_REGION environment variable")
-	}
-
+func getParameterValue(paramName, region string) (string, error) {
 	ctx := context.Background()
 	client, err := aws.NewClient(ctx, region, readRole)
 	if err != nil {
@@ -302,11 +286,11 @@ func formatEnvName(paramPath, envName string, cfg *config.Config) (string, error
 	return name, nil
 }
 
-func writeOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
+func writeOutput(outputs []paramOutput, cfg *config.Config) error {
 	if readFormat == "github-env" {
 		return writeGithubEnvOutput(outputs, cfg)
 	}
-	return writeEnvOutput(outputs, params)
+	return writeEnvOutput(outputs)
 }
 
 func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
@@ -351,7 +335,7 @@ func githubEnvEntry(name, value, delimiter string) (string, error) {
 	return name + "<<" + delimiter + "\n" + value + delimiter, nil
 }
 
-func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig) error {
+func writeEnvOutput(outputs []paramOutput) error {
 	// Build output in shell export format
 	var lines []string
 	for _, out := range outputs {
@@ -365,12 +349,8 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig) error {
 			return fmt.Errorf("failed to create directory %s: %w", dir, err)
 		}
 
-		for _, param := range params {
-			region := param.Region
-			if region == "" {
-				region = readRegion
-			}
-			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", param.Name, region)
+		for _, out := range outputs {
+			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", out.path, out.region)
 		}
 
 		return overwriteFile(readFile, output)
@@ -421,7 +401,7 @@ func init() {
 // registerReadFlags registers the flags of the read command.
 func registerReadFlags() {
 	readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required if no parameters defined in config)")
-	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
 	readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
 	readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")

@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.6
+Next step: 3.7
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -848,7 +848,7 @@ Next step: 3.6
 | 3.3 | B2 | done | New `readUpperExplicitSet`, set in `PreRunE` like `readFormatExplicitSet`. |
 | 3.4 | B3, B4 | done | `TestRunReadWithConfig` expected the prefix on explicit names and was updated. Upper still applies to explicit names. Until B6 (3.7) the removed `prefix` and `output` keys are ignored. README stays for 8.4. |
 | 3.5 | B5 | done | New `validate*Values` per command, called in `run*` after the merge. They replace the Region, replica, role and KMS checks in `PreRunE`. Read also checks each `params[].region`. `TestRunReadWithConfig` used an invalid config role and was fixed. The lint hook then reported 9 old issues in `cmd/common_test.go`, because the file is new since 1.5. Fixed here: `setupTest` uses `t.TempDir` and `t.Setenv`. |
-| 3.6 | C8, B8 | todo | Also: batch read with only `AWS_REGION` set prints an empty Region in the status line (left open in 3.2). |
+| 3.6 | C8, B8 | done | New `cmd/common.go` with `resolveRegion` and `readFromStdin`. The prompt in `create` for a String value also uses `readFromStdin`, so its error text is now "failed to read from stdin". Batch status line fixed: `paramOutput` holds the path and the resolved Region, and `writeOutput` lost its `params` argument. |
 | 3.7 | G8, B6 | todo | |
 | 3.8 | B7, B9 | todo | |
 | 3.9 | B10 | todo | |

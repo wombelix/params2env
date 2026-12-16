@@ -227,3 +227,98 @@ func TestConfigValuesAreValidated(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveRegion(t *testing.T) {
+	tests := []struct {
+		name      string
+		region    string
+		envRegion string
+		want      string
+		wantErr   string
+	}{
+		{
+			name:      "given region wins over AWS_REGION",
+			region:    "eu-central-1",
+			envRegion: "eu-west-1",
+			want:      "eu-central-1",
+		},
+		{
+			name:      "AWS_REGION when region is empty",
+			envRegion: "eu-west-1",
+			want:      "eu-west-1",
+		},
+		{
+			name:    "error when both are empty",
+			wantErr: "AWS region must be specified via --region, config file, or AWS_REGION environment variable",
+		},
+		{
+			name:      "error names invalid AWS_REGION",
+			envRegion: "invalid-region-format",
+			wantErr:   "invalid AWS_REGION environment variable: invalid region format",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_REGION", tt.envRegion)
+
+			got, err := resolveRegion(tt.region)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("resolveRegion() error = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveRegion() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("resolveRegion() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReadFromStdin(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "line ending removed", input: "value\n", want: "value"},
+		{name: "windows line ending removed", input: "value\r\n", want: "value"},
+		{name: "no line ending", input: "value", want: "value"},
+		{name: "only first line", input: "first\nsecond\n", want: "first"},
+		{name: "spaces kept", input: "  value  \n", want: "  value  "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("Failed to create pipe: %v", err)
+			}
+			_, err = w.WriteString(tt.input)
+			if err != nil {
+				t.Fatalf("Failed to write to pipe: %v", err)
+			}
+			err = w.Close()
+			if err != nil {
+				t.Fatalf("Failed to close pipe: %v", err)
+			}
+
+			oldStdin := os.Stdin
+			os.Stdin = r
+			defer func() { os.Stdin = oldStdin }()
+
+			got, err := readFromStdin()
+			if err != nil {
+				t.Fatalf("readFromStdin() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("readFromStdin() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

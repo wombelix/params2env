@@ -5,10 +5,8 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -109,7 +107,8 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := ensureRegionIsSet(); err != nil {
+	createRegion, err = resolveRegion(createRegion)
+	if err != nil {
 		return err
 	}
 
@@ -166,25 +165,7 @@ func readValueInteractive(paramType string) (string, error) {
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read value: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
-}
-
-func readFromStdin() (string, error) {
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read from stdin: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
+	return readFromStdin()
 }
 
 func mergeCreateConfig(cfg *config.Config) {
@@ -212,18 +193,6 @@ func validateParameterType() error {
 			paramTypeStr, aws.ParameterTypeString, aws.ParameterTypeSecureString)
 	}
 	createType = paramTypeStr
-	return nil
-}
-
-func ensureRegionIsSet() error {
-	if createRegion == "" {
-		if createRegion = os.Getenv("AWS_REGION"); createRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(createRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
 	return nil
 }
 
@@ -319,7 +288,7 @@ func registerCreateFlags() {
 	createCmd.Flags().StringVar(&createType, "type", aws.ParameterTypeString, "Parameter type (String or SecureString)")
 	createCmd.Flags().StringVar(&createDesc, "description", "", "Parameter description")
 	createCmd.Flags().StringVar(&createKMS, "kms", "", "KMS key ID for SecureString parameters")
-	createCmd.Flags().StringVar(&createRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	createCmd.Flags().StringVar(&createRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	createCmd.Flags().StringVar(&createRole, "role", "", "AWS role ARN to assume (optional)")
 	createCmd.Flags().StringVar(&createReplica, "replica", "", "Region to replicate the parameter to")
 	createCmd.Flags().BoolVar(&createOverwrite, "overwrite", false, "Overwrite existing parameter")

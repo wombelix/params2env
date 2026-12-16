@@ -5,13 +5,10 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
@@ -97,7 +94,8 @@ func runModify(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := ensureModifyRegionIsSet(); err != nil {
+	modifyRegion, err = resolveRegion(modifyRegion)
+	if err != nil {
 		return err
 	}
 
@@ -136,7 +134,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 func readModifyValueInteractive() (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return readModifyFromStdin()
+		return readFromStdin()
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
@@ -146,17 +144,6 @@ func readModifyValueInteractive() (string, error) {
 		return "", fmt.Errorf("failed to read value: %w", err)
 	}
 	return string(value), nil
-}
-
-func readModifyFromStdin() (string, error) {
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read from stdin: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
 }
 
 func mergeModifyConfig(cfg *config.Config) {
@@ -172,18 +159,6 @@ func mergeModifyConfig(cfg *config.Config) {
 	if modifyRole == "" {
 		modifyRole = cfg.Role
 	}
-}
-
-func ensureModifyRegionIsSet() error {
-	if modifyRegion == "" {
-		if modifyRegion = os.Getenv("AWS_REGION"); modifyRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(modifyRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
 }
 
 func modifyInPrimaryRegion() error {
@@ -231,7 +206,7 @@ func registerModifyFlags() {
 	modifyCmd.Flags().StringVar(&modifyPath, "path", "", "Parameter path (required)")
 	modifyCmd.Flags().StringVar(&modifyValue, "value", "", "Parameter value (optional, can be provided via stdin or interactive prompt)")
 	modifyCmd.Flags().StringVar(&modifyDesc, "description", "", "Parameter description")
-	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	modifyCmd.Flags().StringVar(&modifyRole, "role", "", "AWS role ARN to assume (optional)")
 	modifyCmd.Flags().StringVar(&modifyReplica, "replica", "", "Region to replicate the parameter to")
 	if err := modifyCmd.MarkFlagRequired("path"); err != nil {

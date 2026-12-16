@@ -448,7 +448,7 @@ func TestErrorMessageFormatting(t *testing.T) {
 				}}, nil
 			}
 
-			_, err := getParameterValue(tt.paramName, tt.region, "")
+			_, err := getParameterValue(tt.paramName, tt.region)
 
 			if err == nil {
 				t.Errorf("getParameterValue() expected error but got none")
@@ -482,13 +482,11 @@ func TestSecureFilePermissions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			outputs := []paramOutput{{name: "TEST_PARAM", value: "secret-value"}}
-			params := []config.ParamConfig{{Name: "/test/param"}}
-
 			origReadFile := readFile
 			readFile = tt.filePath
 			defer func() { readFile = origReadFile }()
 
-			err := writeOutput(outputs, params, nil)
+			err := writeOutput(outputs, nil)
 			if err != nil {
 				t.Fatalf("writeOutput failed: %v", err)
 			}
@@ -1099,6 +1097,7 @@ func TestReadBatchUsesMergedConfig(t *testing.T) {
 		name       string
 		config     string
 		addFile    bool
+		envRegion  string
 		args       []string
 		wantRegion string
 		wantRole   string
@@ -1158,13 +1157,23 @@ func TestReadBatchUsesMergedConfig(t *testing.T) {
 			wantFile:   "export A='v-/app/a'\n",
 			wantStderr: "Reading parameter '/app/a' from region 'eu-west-1'",
 		},
+		{
+			name:       "status line shows AWS_REGION",
+			config:     "role: " + cfgRole + "\nparams:\n  - name: /app/a\n",
+			addFile:    true,
+			envRegion:  "eu-west-1",
+			wantRegion: "eu-west-1",
+			wantRole:   cfgRole,
+			wantFile:   "export A='v-/app/a'\n",
+			wantStderr: "Reading parameter '/app/a' from region 'eu-west-1'",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			t.Setenv("AWS_REGION", "")
+			t.Setenv("AWS_REGION", tt.envRegion)
 			t.Setenv("GITHUB_ENV", "")
 			t.Setenv("GITHUB_ACTIONS", "")
 

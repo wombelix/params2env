@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
-	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/aws/awstest"
 	"github.com/wombelix/params2env/internal/config"
 )
@@ -241,63 +240,6 @@ role: arn:aws:iam::123456789012:role/test
 				t.Errorf("runCreate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestInvalidAWSRegionEnvVar(t *testing.T) {
-	origRegion := os.Getenv("AWS_REGION")
-	origHome := os.Getenv("HOME")
-	origNewClient := aws.NewClient
-	origCreateRegion := createRegion
-
-	tmpDir, err := os.MkdirTemp("", "params2env-test")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	defer func() {
-		_ = os.Setenv("AWS_REGION", origRegion)
-		_ = os.Setenv("HOME", origHome)
-		aws.NewClient = origNewClient
-		createRegion = origCreateRegion
-		_ = os.RemoveAll(tmpDir)
-	}()
-
-	if err := os.Setenv("HOME", tmpDir); err != nil {
-		t.Fatalf("Failed to set HOME: %v", err)
-	}
-
-	if err := os.Setenv("AWS_REGION", "invalid-region-format"); err != nil {
-		t.Fatalf("Failed to set AWS_REGION: %v", err)
-	}
-
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-		return &aws.Client{SSMClient: &awstest.MockSSMClient{}}, nil
-	}
-
-	setupCreateFlags()
-
-	createRegion = ""
-	createPath = "/test/param"
-	createValue = "test-value"
-	createType = "String"
-
-	err = ensureRegionIsSet()
-
-	if err == nil {
-		t.Error("ensureRegionIsSet() should return error for invalid AWS_REGION")
-		return
-	}
-
-	errMsg := err.Error()
-	if !containsString(errMsg, "invalid AWS_REGION") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing 'invalid AWS_REGION'", errMsg)
-	}
-	if !containsString(errMsg, "invalid region format") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing 'invalid region format'", errMsg)
-	}
-	if !containsString(errMsg, "invalid-region-format") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing the actual invalid value 'invalid-region-format'", errMsg)
 	}
 }
 

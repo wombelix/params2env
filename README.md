@@ -117,7 +117,7 @@ Global flags:
 
 | Flag | Description |
 | -------------- | ------------------------------------------------------- |
-| `--region` | AWS region (or use `AWS_REGION`/`AWS_PROFILE` env vars) |
+| `--region` | AWS region (or config file region, or `AWS_REGION` env var) |
 | `--path` | Parameter path (required) |
 | `--role` | IAM role ARN to assume |
 | `--file` | Output file (default: stdout) |
@@ -200,7 +200,7 @@ source <(params2env read --path "/my/secret")
 
 | Flag | Description |
 | --------------- | ------------------------------------------------------------------------- |
-| `--region` | AWS region (or use `AWS_REGION` env var) |
+| `--region` | AWS region (or config file region, or `AWS_REGION` env var) |
 | `--replica` | Replica region |
 | `--path` | Parameter path (required) |
 | `--description` | Parameter description |
@@ -241,7 +241,7 @@ params2env create --path "/my/secret" --type "SecureString" --kms "alias/myapp-k
 
 | Flag | Description |
 | --------------- | ---------------------------------------- |
-| `--region` | AWS region (or use `AWS_REGION` env var) |
+| `--region` | AWS region (or config file region, or `AWS_REGION` env var) |
 | `--replica` | Replica region |
 | `--path` | Parameter path (required) |
 | `--description` | Parameter description |
@@ -274,7 +274,7 @@ params2env modify --path "/my/secret"
 
 | Flag | Description |
 | ------------ | ---------------------------------------- |
-| `--region` | AWS region (or use `AWS_REGION` env var) |
+| `--region` | AWS region (or config file region, or `AWS_REGION` env var) |
 | `--replica` | Replica region to delete from |
 | `--path` | Parameter path (required) |
 | `--role` | IAM role ARN to assume |

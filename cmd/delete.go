@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
@@ -88,7 +87,8 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := ensureDeleteRegionIsSet(); err != nil {
+	deleteRegion, err = resolveRegion(deleteRegion)
+	if err != nil {
 		return err
 	}
 
@@ -122,18 +122,6 @@ func mergeDeleteConfig(cfg *config.Config) {
 	if deleteRole == "" {
 		deleteRole = cfg.Role
 	}
-}
-
-func ensureDeleteRegionIsSet() error {
-	if deleteRegion == "" {
-		if deleteRegion = os.Getenv("AWS_REGION"); deleteRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(deleteRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
 }
 
 func deleteInPrimaryRegion() error {
@@ -181,7 +169,7 @@ func init() {
 // registerDeleteFlags registers the flags of the delete command.
 func registerDeleteFlags() {
 	deleteCmd.Flags().StringVar(&deletePath, "path", "", "Parameter path (required)")
-	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	deleteCmd.Flags().StringVar(&deleteRole, "role", "", "AWS role ARN to assume (optional)")
 	deleteCmd.Flags().StringVar(&deleteReplica, "replica", "", "Region to delete the replica from")
 	if err := deleteCmd.MarkFlagRequired("path"); err != nil {
