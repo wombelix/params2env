@@ -698,19 +698,13 @@ replica: ${SECONDARY_REGION}
 role: arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role
 env_prefix: TEST
 upper: true
-tags:
-  Purpose: params2env-test
 params:
   - name: /params2env-test/param1
     env: PARAM_ONE
     region: ${PRIMARY_REGION}
-    tags:
-      Purpose: params2env-test
   - name: /params2env-test/param2
     env: PARAM_TWO
     region: ${SECONDARY_REGION}
-    tags:
-      Purpose: params2env-test
 EOF
 
 envsubst < .params2env.yaml.template > .params2env.yaml
