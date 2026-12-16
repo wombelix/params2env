@@ -21,6 +21,29 @@ tasks:
     cmds:
       - go test -v -cover ./...
 
+  test-race:
+    desc: Run tests with the race detector
+    cmds:
+      - go test -race ./...
+
+  lint:
+    desc: Run golangci-lint (same version as the pre-commit hook)
+    cmds:
+      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+
+  vuln:
+    desc: Run govulncheck (same version as CI)
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  check:
+    desc: Run all checks (vet, race tests, lint, vuln)
+    cmds:
+      - go vet ./...
+      - task: test-race
+      - task: lint
+      - task: vuln
+
   clean:
     desc: Clean up build artifacts
     cmds:
@@ -31,7 +54,6 @@ tasks:
     desc: Create release (Changelog, Git tag, push)
     cmds:
       - cz bump
-      # Push main branch with skip-ci to avoid triggering workflows
-      - git push origin main -o skip-ci
-      # Push tag (triggers sr.ht build git mirroring)
+      - git push origin main
+      # Push tag (triggers the release workflow)
       - git push origin --tags
