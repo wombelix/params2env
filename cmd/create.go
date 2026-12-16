@@ -148,12 +148,14 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := createInPrimaryRegion(); err != nil {
+	ctx := cmd.Context()
+	err = createInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if createReplica != "" {
-		err := createInReplicaRegion(replicaKMSKeyID)
+		err := createInReplicaRegion(ctx, replicaKMSKeyID)
 		if err != nil {
 			return fmt.Errorf("parameter '%s' was created in region '%s' but not in replica region '%s': %w", createPath, createRegion, createReplica, err)
 		}
@@ -209,8 +211,7 @@ func validateParameterType() error {
 	return nil
 }
 
-func createInPrimaryRegion() error {
-	ctx := context.Background()
+func createInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, createRegion, createRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
@@ -230,8 +231,7 @@ func createInPrimaryRegion() error {
 }
 
 // replicaKMSKeyID is nil when no KMS key is set.
-func createInReplicaRegion(replicaKMSKeyID *string) error {
-	ctx := context.Background()
+func createInReplicaRegion(ctx context.Context, replicaKMSKeyID *string) error {
 	replicaClient, err := aws.NewClient(ctx, createReplica, createRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)

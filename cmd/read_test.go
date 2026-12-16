@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -400,9 +401,6 @@ params:
 }
 
 func TestErrorMessageFormatting(t *testing.T) {
-	origNewClient := aws.NewClient
-	defer func() { aws.NewClient = origNewClient }()
-
 	tests := []struct {
 		name           string
 		paramName      string
@@ -449,15 +447,13 @@ func TestErrorMessageFormatting(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-				return &aws.Client{SSMClient: &awstest.MockSSMClient{
-					GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
-						return nil, tt.mockError
-					},
-				}}, nil
-			}
+			client := &aws.Client{SSMClient: &awstest.MockSSMClient{
+				GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					return nil, tt.mockError
+				},
+			}}
 
-			_, err := getParameterValue(tt.paramName, tt.region)
+			_, err := getParameterValue(context.Background(), client, tt.paramName, tt.region)
 
 			if err == nil {
 				t.Errorf("getParameterValue() expected error but got none")
@@ -777,7 +773,8 @@ func TestReadSingleLineGithubEnv(t *testing.T) {
 	readFormat = "github-env"
 
 	rootCmd.SetArgs([]string{"read", "--path", "/test/singleline"})
-	if err := Execute(); err != nil {
+	err := Execute(context.Background())
+	if err != nil {
 		t.Fatalf("Execute() failed: %v", err)
 	}
 
@@ -824,7 +821,8 @@ line3`
 
 	out := captureOutput(func() {
 		rootCmd.SetArgs([]string{"read", "--path", "/test/multiline"})
-		if err := Execute(); err != nil {
+		err := Execute(context.Background())
+		if err != nil {
 			t.Fatalf("Execute() failed: %v", err)
 		}
 	})
@@ -869,7 +867,8 @@ func TestReadEnvShellFormat(t *testing.T) {
 	readFile = tmpFile
 
 	rootCmd.SetArgs([]string{"read", "--path", "/test/env"})
-	if err := Execute(); err != nil {
+	err := Execute(context.Background())
+	if err != nil {
 		t.Fatalf("Execute() failed: %v", err)
 	}
 
@@ -1079,7 +1078,7 @@ func TestReadStatusLinesGoToStderr(t *testing.T) {
 			stderr := captureStderr(func() {
 				stdout = captureOutput(func() {
 					rootCmd.SetArgs([]string{"read", "--path", tt.path})
-					err := Execute()
+					err := Execute(context.Background())
 					if err != nil {
 						t.Fatalf("Execute() failed: %v", err)
 					}
@@ -1257,5 +1256,58 @@ func writeHomeConfig(t *testing.T, home, content string) {
 	err := os.WriteFile(filepath.Join(home, ".params2env.yaml"), []byte(content), 0600)
 	if err != nil {
 		t.Fatalf("Failed to write config file: %v", err)
+	}
+}
+
+func TestBatchReadReusesClientPerRegion(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		want   map[string]int
+	}{
+		{
+			name:   "three parameters in two regions",
+			config: "region: eu-central-1\nparams:\n  - name: /app/a\n  - name: /app/b\n    region: us-east-1\n  - name: /app/c\n",
+			want:   map[string]int{"eu-central-1": 1, "us-east-1": 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("AWS_REGION", "")
+			writeHomeConfig(t, home, tt.config)
+
+			value := "v"
+			mockClient := &awstest.MockSSMClient{
+				GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					return &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value}}, nil
+				},
+			}
+			clientsPerRegion := map[string]int{}
+			origNewClient := aws.NewClient
+			defer func() { aws.NewClient = origNewClient }()
+			aws.NewClient = func(_ context.Context, region, _ string) (*aws.Client, error) {
+				clientsPerRegion[region]++
+				return &aws.Client{SSMClient: mockClient}, nil
+			}
+
+			root := &cobra.Command{Use: "params2env", SilenceUsage: true, SilenceErrors: true}
+			root.AddCommand(resetAndRegisterFlags("read"))
+			root.SetArgs([]string{"read"})
+
+			var execErr error
+			_ = captureOutput(func() {
+				execErr = root.Execute()
+			})
+
+			if execErr != nil {
+				t.Fatalf("Execute() error = %v", execErr)
+			}
+			if !maps.Equal(clientsPerRegion, tt.want) {
+				t.Errorf("clients per region = %v, want %v", clientsPerRegion, tt.want)
+			}
+		})
 	}
 }

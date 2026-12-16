@@ -6,6 +6,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -61,7 +62,7 @@ func registerRootFlags() {
 	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version information")
 }
 
-// Execute runs the root command.
-func Execute() error {
-	return rootCmd.Execute()
+// Execute runs the root command. Commands get ctx from cmd.Context().
+func Execute(ctx context.Context) error {
+	return rootCmd.ExecuteContext(ctx)
 }

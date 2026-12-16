@@ -602,7 +602,7 @@ func TestCreateInReplicaRegionKMSHint(t *testing.T) {
 			})
 			replicaKMSKeyID := "alias/test"
 
-			err := createInReplicaRegion(&replicaKMSKeyID)
+			err := createInReplicaRegion(context.Background(), &replicaKMSKeyID)
 			if err == nil {
 				t.Fatal("expected error, got none")
 			}

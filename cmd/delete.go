@@ -97,12 +97,15 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := deleteInPrimaryRegion(); err != nil {
+	ctx := cmd.Context()
+	err = deleteInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if deleteReplica != "" {
-		if err := deleteInReplicaRegion(); err != nil {
+		err := deleteInReplicaRegion(ctx)
+		if err != nil {
 			return fmt.Errorf("parameter '%s' was deleted in region '%s' but not in replica region '%s': %w", deletePath, deleteRegion, deleteReplica, err)
 		}
 	}
@@ -125,8 +128,7 @@ func mergeDeleteConfig(cfg *config.Config) {
 	}
 }
 
-func deleteInPrimaryRegion() error {
-	ctx := context.Background()
+func deleteInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, deleteRegion, deleteRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
@@ -144,8 +146,7 @@ func deleteInPrimaryRegion() error {
 	return nil
 }
 
-func deleteInReplicaRegion() error {
-	ctx := context.Background()
+func deleteInReplicaRegion(ctx context.Context) error {
 	replicaClient, err := aws.NewClient(ctx, deleteReplica, deleteRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/aws/awstest"
@@ -363,6 +365,76 @@ func TestReadAllFromStdin(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("readAllFromStdin() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+type testContextKey struct{}
+
+func TestCommandsUseCommandContext(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		args    []string
+	}{
+		{name: "create", command: "create", args: []string{"--path", "/app/a", "--value", "v", "--region", "eu-central-1"}},
+		{name: "modify", command: "modify", args: []string{"--path", "/app/a", "--value", "v", "--region", "eu-central-1"}},
+		{name: "delete", command: "delete", args: []string{"--path", "/app/a", "--region", "eu-central-1"}},
+		{name: "read", command: "read", args: []string{"--path", "/app/a", "--region", "eu-central-1"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("AWS_REGION", "")
+
+			// Nil means the mock was not called.
+			var newClientValue any
+			var ssmValue any
+			value := "v"
+			mockClient := &awstest.MockSSMClient{
+				GetParamFunc: func(ctx context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					ssmValue = ctx.Value(testContextKey{})
+					return &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value}}, nil
+				},
+				PutParamFunc: func(ctx context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+					ssmValue = ctx.Value(testContextKey{})
+					return &ssm.PutParameterOutput{}, nil
+				},
+				DeleteParamFunc: func(ctx context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+					ssmValue = ctx.Value(testContextKey{})
+					return &ssm.DeleteParameterOutput{}, nil
+				},
+			}
+			origNewClient := aws.NewClient
+			defer func() { aws.NewClient = origNewClient }()
+			aws.NewClient = func(ctx context.Context, _, _ string) (*aws.Client, error) {
+				newClientValue = ctx.Value(testContextKey{})
+				return &aws.Client{SSMClient: mockClient}, nil
+			}
+
+			ctx := context.WithValue(context.Background(), testContextKey{}, "from-test")
+			sub := resetAndRegisterFlags(tt.command)
+			// Cobra keeps a context set by an earlier test on the shared subcommand.
+			sub.SetContext(ctx)
+			root := &cobra.Command{Use: "params2env", SilenceUsage: true, SilenceErrors: true}
+			root.AddCommand(sub)
+			root.SetArgs(append([]string{tt.command}, tt.args...))
+
+			var execErr error
+			_ = captureOutput(func() {
+				execErr = root.ExecuteContext(ctx)
+			})
+
+			if execErr != nil {
+				t.Fatalf("Execute() error = %v", execErr)
+			}
+			if newClientValue != "from-test" {
+				t.Errorf("NewClient got context value %v, want %q", newClientValue, "from-test")
+			}
+			if ssmValue != "from-test" {
+				t.Errorf("SSM call got context value %v, want %q", ssmValue, "from-test")
 			}
 		})
 	}

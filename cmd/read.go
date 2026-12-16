@@ -114,11 +114,12 @@ func runRead(cmd *cobra.Command, args []string) error {
 		return errors.New("github-env format requires --file or GITHUB_ENV environment variable")
 	}
 
+	ctx := cmd.Context()
 	if readPath == "" {
-		return handleConfigParameters(cfg)
+		return handleConfigParameters(ctx, cfg)
 	}
 
-	return handleSingleParameter(cfg)
+	return handleSingleParameter(ctx, cfg)
 }
 
 // validateReadValues checks the values from flags and config after the merge.
@@ -145,8 +146,10 @@ func validateReadValues(cfg *config.Config) error {
 	return nil
 }
 
-func handleConfigParameters(cfg *config.Config) error {
+func handleConfigParameters(ctx context.Context, cfg *config.Config) error {
 	var outputs []paramOutput
+	// One client per Region, so a role is assumed once per Region.
+	clients := map[string]*aws.Client{}
 	for _, param := range cfg.Params {
 		region := param.Region
 		if region == "" {
@@ -157,7 +160,16 @@ func handleConfigParameters(cfg *config.Config) error {
 			return err
 		}
 
-		value, err := getParameterValue(param.Name, region)
+		client, found := clients[region]
+		if !found {
+			client, err = aws.NewClient(ctx, region, readRole)
+			if err != nil {
+				return fmt.Errorf("failed to create AWS client: %w", err)
+			}
+			clients[region] = client
+		}
+
+		value, err := getParameterValue(ctx, client, param.Name, region)
 		if err != nil {
 			return err
 		}
@@ -176,13 +188,18 @@ func handleConfigParameters(cfg *config.Config) error {
 	return writeOutput(outputs, cfg)
 }
 
-func handleSingleParameter(cfg *config.Config) error {
+func handleSingleParameter(ctx context.Context, cfg *config.Config) error {
 	region, err := resolveRegion(readRegion)
 	if err != nil {
 		return err
 	}
 
-	value, err := getParameterValue(readPath, region)
+	client, err := aws.NewClient(ctx, region, readRole)
+	if err != nil {
+		return fmt.Errorf("failed to create AWS client: %w", err)
+	}
+
+	value, err := getParameterValue(ctx, client, readPath, region)
 	if err != nil {
 		return err
 	}
@@ -239,13 +256,8 @@ func mergeReadConfig(cfg *config.Config) {
 	}
 }
 
-func getParameterValue(paramName, region string) (string, error) {
-	ctx := context.Background()
-	client, err := aws.NewClient(ctx, region, readRole)
-	if err != nil {
-		return "", fmt.Errorf("failed to create AWS client: %w", err)
-	}
-
+// getParameterValue reads one parameter. The region is used in error messages.
+func getParameterValue(ctx context.Context, client *aws.Client, paramName, region string) (string, error) {
 	value, err := client.GetParameter(ctx, paramName)
 	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {

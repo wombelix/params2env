@@ -120,12 +120,15 @@ func runModify(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := modifyInPrimaryRegion(); err != nil {
+	ctx := cmd.Context()
+	err = modifyInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if modifyReplica != "" {
-		if err := modifyInReplicaRegion(); err != nil {
+		err := modifyInReplicaRegion(ctx)
+		if err != nil {
 			return fmt.Errorf("parameter '%s' was modified in region '%s' but not in replica region '%s': %w", modifyPath, modifyRegion, modifyReplica, err)
 		}
 	}
@@ -162,8 +165,7 @@ func mergeModifyConfig(cfg *config.Config) {
 	}
 }
 
-func modifyInPrimaryRegion() error {
-	ctx := context.Background()
+func modifyInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, modifyRegion, modifyRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
@@ -180,8 +182,7 @@ func modifyInPrimaryRegion() error {
 	return nil
 }
 
-func modifyInReplicaRegion() error {
-	ctx := context.Background()
+func modifyInReplicaRegion(ctx context.Context) error {
 	replicaClient, err := aws.NewClient(ctx, modifyReplica, modifyRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
