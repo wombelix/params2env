@@ -49,36 +49,12 @@ func TestSecureFilePermissions(t *testing.T) {
 				t.Fatalf("writeOutput failed: %v", err)
 			}
 
-			content, err := os.ReadFile(tt.filePath)
-			if err != nil {
-				t.Fatalf("Failed to read created file: %v", err)
-			}
-			expectedOutput := "export TEST_PARAM='secret-value'\n"
-			if string(content) != expectedOutput {
-				t.Errorf("File content = %q, want %q", string(content), expectedOutput)
-			}
-
-			fileInfo, err := os.Stat(tt.filePath)
-			if err != nil {
-				t.Fatalf("Failed to stat file: %v", err)
-			}
-			fileMode := fileInfo.Mode().Perm()
-			expectedFileMode := os.FileMode(0600)
-			if fileMode != expectedFileMode {
-				t.Errorf("File permissions = %o, want %o (owner read/write only)", fileMode, expectedFileMode)
-			}
+			assertFileContent(t, tt.filePath, "export TEST_PARAM='secret-value'\n")
+			assertFileMode(t, tt.filePath, 0600)
 
 			dir := filepath.Dir(tt.filePath)
 			if dir != tmpDir {
-				dirInfo, err := os.Stat(dir)
-				if err != nil {
-					t.Fatalf("Failed to stat directory: %v", err)
-				}
-				dirMode := dirInfo.Mode().Perm()
-				expectedDirMode := os.FileMode(0700)
-				if dirMode != expectedDirMode {
-					t.Errorf("Directory permissions = %o, want %o (owner access only)", dirMode, expectedDirMode)
-				}
+				assertFileMode(t, dir, 0700)
 			}
 		})
 	}

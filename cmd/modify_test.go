@@ -104,25 +104,9 @@ func TestRunModify(t *testing.T) {
 			}
 			ts.setupMockClient(mockClient)
 
-			oldStdin := os.Stdin
 			if tt.flags.value == "" {
-				r, w, err := os.Pipe()
-				if err != nil {
-					t.Fatalf("Failed to create pipe: %v", err)
-				}
-				if tt.stdinValue != "" {
-					_, err = w.WriteString(tt.stdinValue + "\n")
-					if err != nil {
-						t.Fatalf("Failed to write to pipe: %v", err)
-					}
-				}
-				err = w.Close()
-				if err != nil {
-					t.Fatalf("Failed to close pipe: %v", err)
-				}
-				os.Stdin = r
+				setStdinPipe(t, tt.stdinValue)
 			}
-			defer func() { os.Stdin = oldStdin }()
 
 			setupModifyFlags()
 			testRoot.AddCommand(modifyCmd)

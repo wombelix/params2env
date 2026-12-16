@@ -205,7 +205,6 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 	tests := []struct {
 		name          string
 		flags         deleteFlags
-		primaryError  error
 		replicaError  error
 		wantErr       bool
 		errorContains string
@@ -217,7 +216,6 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				region:  "us-west-2",
 				replica: "eu-west-1",
 			},
-			primaryError:  nil,                        // Primary deletion succeeds
 			replicaError:  &types.ParameterNotFound{}, // Replica not found
 			wantErr:       true,
 			errorContains: "not found in replica region",
@@ -229,7 +227,6 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				region:  "us-west-2",
 				replica: "eu-west-1",
 			},
-			primaryError: nil,
 			replicaError: nil,
 			wantErr:      false,
 		},
@@ -244,10 +241,7 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					callCount++
 					if callCount == 1 {
-						if tt.primaryError != nil {
-							return nil, tt.primaryError
-						}
-						return &ssm.DeleteParameterOutput{}, nil
+						return &ssm.DeleteParameterOutput{}, nil // Primary deletion succeeds
 					}
 					if tt.replicaError != nil {
 						return nil, tt.replicaError
@@ -271,10 +265,8 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				return
 			}
 
-			if tt.wantErr && tt.errorContains != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.errorContains) {
-					t.Errorf("TestDeleteReplicaNotFound() error = %v, should contain %q", err, tt.errorContains)
-				}
+			if tt.errorContains != "" && !strings.Contains(err.Error(), tt.errorContains) {
+				t.Errorf("TestDeleteReplicaNotFound() error = %v, should contain %q", err, tt.errorContains)
 			}
 		})
 	}

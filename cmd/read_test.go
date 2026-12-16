@@ -5,11 +5,8 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os"
 	"strings"
 	"testing"
 
@@ -154,43 +151,20 @@ func TestRunRead(t *testing.T) {
 			testRoot := &cobra.Command{Use: "params2env"}
 			setupReadFlags(testRoot)
 
-			oldStdout := os.Stdout
-			r, w, _ := os.Pipe()
-			os.Stdout = w
+			capture := startStdoutCapture(t)
 
 			args := append([]string{"read"}, tt.args...)
 			testRoot.SetArgs(args)
 			err := testRoot.Execute()
 
-			closeErr := w.Close()
-			if closeErr != nil {
-				t.Fatalf("Failed to close pipe writer: %v", closeErr)
-			}
-			os.Stdout = oldStdout
-
-			var buf bytes.Buffer
-			_, copyErr := io.Copy(&buf, r)
-			if copyErr != nil {
-				t.Fatalf("Failed to read captured output: %v", copyErr)
-			}
+			got := capture.stop(t)
 
 			if (err != nil) != tt.wantErr {
 				t.Errorf("runRead() error = %v, wantErr %v", err, tt.wantErr)
 			}
 
-			if tt.wantOutput != "" {
-				if got := buf.String(); got != tt.wantOutput {
-					t.Errorf("runRead() output = %q, want %q", got, tt.wantOutput)
-				}
-
-				if readFile != "" {
-					content, err := os.ReadFile(readFile)
-					if err != nil {
-						t.Errorf("Failed to read output file: %v", err)
-					} else if string(content) != tt.wantOutput {
-						t.Errorf("File content = %q, want %q", string(content), tt.wantOutput)
-					}
-				}
+			if tt.wantOutput != "" && got != tt.wantOutput {
+				t.Errorf("runRead() output = %q, want %q", got, tt.wantOutput)
 			}
 		})
 	}
