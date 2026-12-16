@@ -834,7 +834,8 @@ Next step: 2.1
 | 1.4 | D3, A9 | done | |
 | 1.5 | D2 | done | ssm_test.go is package aws, so it also imports awstest. |
 | X.2 | X7 | done | Push to main stays without CI, as decided in F1. Proof on GitHub is part of deferred task 2. |
-| 1.6 | F1, F9 | done | New workflow uses v7 actions with SHA pins (F5). Until 4.1, govulncheck switches to go1.26 and scans that standard library, not the go.mod version. Proof on GitHub is part of deferred task 2. |
+| 1.6 | F1, F9 | done | New workflow uses v7 actions with SHA pins (F5). setup-go sets GOTOOLCHAIN=local, so CI needed E1 first. 4.1 moved before 2.1. Proof on GitHub is part of deferred task 2. |
+| 4.1 | E1 | done | Done before 2.1 for CI (see 1.6). govulncheck now scans go1.27.5: no reachable issues. Building with 1.27.5 in the release workflow stays with F2 (6.1). |
 | 2.1 | A1 | todo | |
 | 2.2 | A2, A3 | todo | |
 | 2.3 | A4 | todo | |
@@ -852,7 +853,6 @@ Next step: 2.1
 | 3.8 | B7, B9 | todo | |
 | 3.9 | B10 | todo | |
 | 3.10 | A8 | todo | |
-| 4.1 | E1 | todo | |
 | 4.2 | E2, E3 | todo | |
 | 5.1 | C1 | todo | |
 | 5.2 | C2, C3 | todo | |
