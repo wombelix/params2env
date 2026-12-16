@@ -106,17 +106,17 @@ func TestRunRead(t *testing.T) {
 		{
 			name:       "basic_read",
 			args:       []string{"--path", "/test/param", "--region", "us-west-2"},
-			wantOutput: "export PARAM=\"test-value\"\n",
+			wantOutput: "export PARAM='test-value'\n",
 		},
 		{
 			name:       "read_with_prefix",
 			args:       []string{"--path", "/test/param", "--region", "us-west-2", "--env-prefix", "APP"},
-			wantOutput: "export APP_PARAM=\"test-value\"\n",
+			wantOutput: "export APP_PARAM='test-value'\n",
 		},
 		{
 			name:       "read_with_env_name",
 			args:       []string{"--path", "/test/param", "--region", "us-west-2", "--env", "CUSTOM_NAME"},
-			wantOutput: "export CUSTOM_NAME=\"test-value\"\n",
+			wantOutput: "export CUSTOM_NAME='test-value'\n",
 		},
 		{
 			name:       "read_with_file",
@@ -126,7 +126,7 @@ func TestRunRead(t *testing.T) {
 		{
 			name:       "read_with_no_upper",
 			args:       []string{"--path", "/test/param", "--region", "us-west-2", "--upper=false"},
-			wantOutput: "export param=\"test-value\"\n",
+			wantOutput: "export param='test-value'\n",
 		},
 		{
 			name:    "aws_client_error",
@@ -297,13 +297,13 @@ params:
 		{
 			name:       "read_from_config",
 			args:       []string{},
-			wantOutput: "export APP_DB_URL=\"test-value-/app/db/url\"\nexport APP_DB_USER=\"test-value-/app/db/user\"\nexport APP_DB_PASSWORD=\"test-value-/app/db/password\"\n",
+			wantOutput: "export APP_DB_URL='test-value-/app/db/url'\nexport APP_DB_USER='test-value-/app/db/user'\nexport APP_DB_PASSWORD='test-value-/app/db/password'\n",
 			wantErr:    false,
 		},
 		{
 			name:       "override_config_with_path",
 			args:       []string{"--path", "/custom/param"},
-			wantOutput: "export APP_PARAM=\"test-value-/custom/param\"\n",
+			wantOutput: "export APP_PARAM='test-value-/custom/param'\n",
 			wantErr:    false,
 		},
 		{
@@ -361,7 +361,7 @@ params:
 				if err != nil {
 					t.Errorf("Failed to read output file: %v", err)
 				} else {
-					expectedOutput := "export APP_DB_URL=\"test-value-/app/db/url\"\nexport APP_DB_USER=\"test-value-/app/db/user\"\nexport APP_DB_PASSWORD=\"test-value-/app/db/password\"\n"
+					expectedOutput := "export APP_DB_URL='test-value-/app/db/url'\nexport APP_DB_USER='test-value-/app/db/user'\nexport APP_DB_PASSWORD='test-value-/app/db/password'\n"
 					if string(content) != expectedOutput {
 						t.Errorf("File content = %q, want %q", string(content), expectedOutput)
 					}
@@ -516,7 +516,7 @@ func TestSecureFilePermissions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to read created file: %v", err)
 			}
-			expectedOutput := "export TEST_PARAM=\"secret-value\"\n"
+			expectedOutput := "export TEST_PARAM='secret-value'\n"
 			if string(content) != expectedOutput {
 				t.Errorf("File content = %q, want %q", string(content), expectedOutput)
 			}
@@ -682,7 +682,7 @@ func TestReadAppendToFile(t *testing.T) {
 	}
 
 	content, _ := os.ReadFile(testFile)
-	want := "EXISTING=value\nexport PARAM=\"test-value\"\n"
+	want := "EXISTING=value\nexport PARAM='test-value'\n"
 	if string(content) != want {
 		t.Errorf("Expected append, got: %q, want: %q", string(content), want)
 	}
@@ -804,6 +804,34 @@ func TestReadEnvShellFormat(t *testing.T) {
 	}
 	if !strings.Contains(content, "test-value") {
 		t.Errorf("Expected value 'test-value', got:\n%s", content)
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "plain", value: "test-value", want: `'test-value'`},
+		{name: "empty", value: "", want: `''`},
+		{name: "variable", value: "$HOME", want: `'$HOME'`},
+		{name: "command_substitution", value: "$(echo INJECTED)", want: `'$(echo INJECTED)'`},
+		{name: "backticks", value: "`echo INJECTED`", want: "'`echo INJECTED`'"},
+		{name: "single_quote", value: "it's", want: `'it'\''s'`},
+		{name: "double_quote", value: `say "hi"`, want: `'say "hi"'`},
+		{name: "backslash", value: `a\nb`, want: `'a\nb'`},
+		{name: "newline", value: "line1\nline2", want: "'line1\nline2'"},
+		{name: "non_ascii", value: "gruesse aus Muenchen \u00fc\u4e16", want: "'gruesse aus Muenchen \u00fc\u4e16'"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := shellQuote(tt.value)
+			if got != tt.want {
+				t.Errorf("shellQuote(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
 	}
 }
 

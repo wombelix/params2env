@@ -41,10 +41,10 @@ var readCmd = &cobra.Command{
 	Long: `Read a parameter from SSM Parameter Store.
 
 The parameter value will be printed to stdout in the format:
-export PARAM="value"
+export PARAM='value'
 
 Output formats:
-  env (default): export KEY="value" - for shell sourcing
+  env (default): export KEY='value' - for shell sourcing
   github-env:    KEY=value - for GitHub Actions with automatic masking
 
 Examples:
@@ -316,7 +316,7 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 	// Build output in shell export format
 	var lines []string
 	for _, out := range outputs {
-		lines = append(lines, fmt.Sprintf("export %s=%q", out.name, out.value))
+		lines = append(lines, fmt.Sprintf("export %s=%s", out.name, shellQuote(out.value)))
 	}
 	output := strings.Join(lines, "\n") + "\n"
 
@@ -335,6 +335,12 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 
 	fmt.Print(output)
 	return nil
+}
+
+// shellQuote wraps value in POSIX single quotes, so a shell does not expand it.
+func shellQuote(value string) string {
+	escaped := strings.ReplaceAll(value, "'", `'\''`)
+	return "'" + escaped + "'"
 }
 
 func appendToFile(filename, content string) error {
