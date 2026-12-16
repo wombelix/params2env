@@ -12,52 +12,20 @@ import (
 	"testing"
 )
 
-type testEnv struct {
-	tmpDir   string
-	origHome string
-	origWd   string
-}
-
-func setupTestEnv(t *testing.T, prefix string) *testEnv {
-	tmpDir, err := os.MkdirTemp("", prefix)
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-
-	origWd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Failed to get current directory: %v", err)
-	}
-
-	return &testEnv{
-		tmpDir:   tmpDir,
-		origHome: origHome,
-		origWd:   origWd,
-	}
-}
-
-func (te *testEnv) cleanup(t *testing.T) {
-	if err := os.RemoveAll(te.tmpDir); err != nil {
-		t.Errorf("Failed to remove temp directory: %v", err)
-	}
-	if err := os.Setenv("HOME", te.origHome); err != nil {
-		t.Errorf("Failed to restore HOME environment variable: %v", err)
-	}
-	if err := os.Chdir(te.origWd); err != nil {
-		t.Errorf("Failed to change back to original directory: %v", err)
-	}
+// setupTestEnv sets HOME to a new temp dir and returns that dir.
+func setupTestEnv(t *testing.T) string {
+	t.Helper()
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	return tmpDir
 }
 
 func TestLoadConfig(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test")
-	t.Cleanup(func() { te.cleanup(t) })
+	tmpDir := setupTestEnv(t)
 
 	// Create test files
-	homeConfig := filepath.Join(te.tmpDir, ".params2env.yaml")
-	localConfig := filepath.Join(te.tmpDir, "work", ".params2env.yaml")
+	homeConfig := filepath.Join(tmpDir, ".params2env.yaml")
+	localConfig := filepath.Join(tmpDir, "work", ".params2env.yaml")
 
 	// Create home config
 	homeContent := []byte(`
@@ -74,12 +42,14 @@ params:
     env: HOME_SECRET
     region: us-east-1
 `)
-	if err := os.WriteFile(homeConfig, homeContent, 0644); err != nil {
+	err := os.WriteFile(homeConfig, homeContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write home config: %v", err)
 	}
 
 	// Create local config directory and file
-	if err := os.MkdirAll(filepath.Join(te.tmpDir, "work"), 0755); err != nil {
+	err = os.MkdirAll(filepath.Join(tmpDir, "work"), 0750)
+	if err != nil {
 		t.Fatalf("Failed to create work dir: %v", err)
 	}
 
@@ -93,14 +63,13 @@ params:
   - name: /local/secret
     env: LOCAL_SECRET
 `)
-	if err := os.WriteFile(localConfig, localContent, 0644); err != nil {
+	err = os.WriteFile(localConfig, localContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write local config: %v", err)
 	}
 
 	// Change to work directory for test
-	if err := os.Chdir(filepath.Join(te.tmpDir, "work")); err != nil {
-		t.Fatalf("Failed to change to work directory: %v", err)
-	}
+	t.Chdir(filepath.Join(tmpDir, "work"))
 
 	// Test configuration loading
 	tests := []struct {
@@ -145,13 +114,10 @@ params:
 }
 
 func TestLoadConfigNoFiles(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-nofiles")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Change to temp directory
-	if err := os.Chdir(te.tmpDir); err != nil {
-		t.Fatalf("Failed to change to temp directory: %v", err)
-	}
+	t.Chdir(tmpDir)
 
 	// Test loading with no config files
 	cfg, err := LoadConfig()
@@ -164,31 +130,31 @@ func TestLoadConfigNoFiles(t *testing.T) {
 }
 
 func TestLoadConfigInvalidYAML(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-invalid")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Create invalid config files
-	homeConfig := filepath.Join(te.tmpDir, ".params2env.yaml")
+	homeConfig := filepath.Join(tmpDir, ".params2env.yaml")
 
 	invalidContent := []byte(`
 region: [invalid yaml
 `)
-	if err := os.WriteFile(homeConfig, invalidContent, 0644); err != nil {
+	err := os.WriteFile(homeConfig, invalidContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write invalid home config: %v", err)
 	}
 
 	// Create work directory and local config
-	if err := os.MkdirAll(filepath.Join(te.tmpDir, "work"), 0755); err != nil {
+	err = os.MkdirAll(filepath.Join(tmpDir, "work"), 0750)
+	if err != nil {
 		t.Fatalf("Failed to create work directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(te.tmpDir, "work", ".params2env.yaml"), invalidContent, 0644); err != nil {
+	err = os.WriteFile(filepath.Join(tmpDir, "work", ".params2env.yaml"), invalidContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write invalid local config: %v", err)
 	}
 
 	// Change to work directory
-	if err := os.Chdir(filepath.Join(te.tmpDir, "work")); err != nil {
-		t.Fatalf("Failed to change to work directory: %v", err)
-	}
+	t.Chdir(filepath.Join(tmpDir, "work"))
 
 	// Test loading invalid config - should now fail fast
 	cfg, err := LoadConfig()
@@ -201,9 +167,11 @@ region: [invalid yaml
 }
 
 func TestLoadConfigHomeError(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-	os.Unsetenv("HOME")
+	t.Setenv("HOME", "") // restores the old value after the test
+	err := os.Unsetenv("HOME")
+	if err != nil {
+		t.Fatalf("Failed to unset HOME: %v", err)
+	}
 
 	// Test loading config without HOME set
 	cfg, err := LoadConfig()
@@ -216,11 +184,10 @@ func TestLoadConfigHomeError(t *testing.T) {
 }
 
 func TestLoadConfigFilePermissionError(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-perms")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Create config file with no read permissions
-	configPath := filepath.Join(te.tmpDir, ".params2env.yaml")
+	configPath := filepath.Join(tmpDir, ".params2env.yaml")
 	if err := os.WriteFile(configPath, []byte("region: us-west-2"), 0000); err != nil {
 		t.Fatalf("Failed to write config: %v", err)
 	}

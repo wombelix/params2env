@@ -27,21 +27,14 @@ import (
 
 type readTestSetup struct {
 	tmpDir        string
-	origHome      string
-	origRegion    string
 	origNewClient aws.NewClientFunc
 }
 
 func setupReadTest(t *testing.T) *readTestSetup {
-	tmpDir, err := os.MkdirTemp("", "params2env-test")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	origHome := os.Getenv("HOME")
-	origRegion := os.Getenv("AWS_REGION")
-	os.Setenv("HOME", tmpDir)
-	os.Setenv("AWS_REGION", "eu-central-1")
+	t.Helper()
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("AWS_REGION", "eu-central-1")
 
 	origNewClient := aws.NewClient
 	mockClient := &awstest.MockSSMClient{
@@ -60,16 +53,11 @@ func setupReadTest(t *testing.T) *readTestSetup {
 
 	return &readTestSetup{
 		tmpDir:        tmpDir,
-		origHome:      origHome,
-		origRegion:    origRegion,
 		origNewClient: origNewClient,
 	}
 }
 
 func (rts *readTestSetup) cleanup() {
-	_ = os.RemoveAll(rts.tmpDir)
-	_ = os.Setenv("HOME", rts.origHome)
-	_ = os.Setenv("AWS_REGION", rts.origRegion)
 	aws.NewClient = rts.origNewClient
 }
 
@@ -220,7 +208,10 @@ func TestRunRead(t *testing.T) {
 			testRoot.SetArgs(args)
 			err := testRoot.Execute()
 
-			w.Close()
+			closeErr := w.Close()
+			if closeErr != nil {
+				t.Fatalf("Failed to close pipe writer: %v", closeErr)
+			}
 			os.Stdout = oldStdout
 
 			var buf bytes.Buffer
@@ -282,7 +273,8 @@ params:
   - name: /app/db/password
     env: DB_PASSWORD
 `)
-	if err := os.WriteFile(filepath.Join(rts.tmpDir, ".params2env.yaml"), configContent, 0644); err != nil {
+	err := os.WriteFile(filepath.Join(rts.tmpDir, ".params2env.yaml"), configContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write config file: %v", err)
 	}
 
@@ -329,7 +321,10 @@ params:
 			testRoot.SetArgs(args)
 			err := testRoot.Execute()
 
-			w.Close()
+			closeErr := w.Close()
+			if closeErr != nil {
+				t.Fatalf("Failed to close pipe writer: %v", closeErr)
+			}
 			os.Stdout = oldStdout
 
 			var buf bytes.Buffer
@@ -363,27 +358,17 @@ params:
 }
 
 func TestRunReadWithInvalidConfig(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "params2env-test-invalid-config")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	origHome := os.Getenv("HOME")
-	origRegion := os.Getenv("AWS_REGION")
-	defer func() {
-		_ = os.Setenv("HOME", origHome)
-		_ = os.Setenv("AWS_REGION", origRegion)
-	}()
-	_ = os.Setenv("HOME", tmpDir)
-	_ = os.Setenv("AWS_REGION", "eu-central-1")
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("AWS_REGION", "eu-central-1")
 
 	invalidConfigContent := []byte(`
 region: [invalid yaml
 params:
   - name: /test
 `)
-	if err := os.WriteFile(filepath.Join(tmpDir, ".params2env.yaml"), invalidConfigContent, 0644); err != nil {
+	err := os.WriteFile(filepath.Join(tmpDir, ".params2env.yaml"), invalidConfigContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write invalid config file: %v", err)
 	}
 
@@ -707,7 +692,7 @@ func TestReadFormatGithubEnv(t *testing.T) {
 	}
 
 	// Should write KEY=value to file
-	content, _ := os.ReadFile(testFile)
+	content, _ := os.ReadFile(testFile) //nolint:gosec // G304: path is a test temp file
 	if string(content) != "PARAM=test-value\n" {
 		t.Errorf("Expected 'PARAM=test-value\n' in file, got: %q", string(content))
 	}
@@ -769,7 +754,7 @@ func TestReadSingleLineGithubEnv(t *testing.T) {
 	setupRootCmd()
 
 	tmpEnvFile := t.TempDir() + "/GITHUB_ENV"
-	_ = os.Setenv("GITHUB_ENV", tmpEnvFile)
+	t.Setenv("GITHUB_ENV", tmpEnvFile)
 	readFormat = "github-env"
 
 	rootCmd.SetArgs([]string{"read", "--path", "/test/singleline"})
@@ -778,7 +763,7 @@ func TestReadSingleLineGithubEnv(t *testing.T) {
 		t.Fatalf("Execute() failed: %v", err)
 	}
 
-	data, err := os.ReadFile(tmpEnvFile)
+	data, err := os.ReadFile(tmpEnvFile) //nolint:gosec // G304: path is a test temp file
 	if err != nil {
 		t.Fatalf("failed to read github env file: %v", err)
 	}
@@ -816,7 +801,7 @@ line3`
 	defer func() { aws.NewClient = origNewClient }()
 
 	tmpEnvFile := t.TempDir() + "/GITHUB_ENV"
-	_ = os.Setenv("GITHUB_ENV", tmpEnvFile)
+	t.Setenv("GITHUB_ENV", tmpEnvFile)
 	readFormat = "github-env"
 
 	out := captureOutput(func() {
@@ -828,7 +813,7 @@ line3`
 	})
 
 	// Env file should contain a random delimiter block
-	data, err := os.ReadFile(tmpEnvFile)
+	data, err := os.ReadFile(tmpEnvFile) //nolint:gosec // G304: path is a test temp file
 	if err != nil {
 		t.Fatalf("failed to read github env file: %v", err)
 	}
@@ -872,7 +857,7 @@ func TestReadEnvShellFormat(t *testing.T) {
 		t.Fatalf("Execute() failed: %v", err)
 	}
 
-	data, err := os.ReadFile(tmpFile)
+	data, err := os.ReadFile(tmpFile) //nolint:gosec // G304: path is a test temp file
 	if err != nil {
 		t.Fatalf("failed to read env file: %v", err)
 	}
@@ -1031,20 +1016,18 @@ func TestGithubEnvRequiresFileDestination(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()
 
-	origGithubEnv := os.Getenv("GITHUB_ENV")
-	_ = os.Unsetenv("GITHUB_ENV")
-	defer func() {
-		if origGithubEnv != "" {
-			_ = os.Setenv("GITHUB_ENV", origGithubEnv)
-		}
-	}()
+	t.Setenv("GITHUB_ENV", "") // restores the old value after the test
+	err := os.Unsetenv("GITHUB_ENV")
+	if err != nil {
+		t.Fatalf("Failed to unset GITHUB_ENV: %v", err)
+	}
 
 	testRoot := &cobra.Command{Use: "params2env"}
 	setupReadFlags(t, testRoot)
 
 	args := []string{"read", "--path", "/test/param", "--region", "us-west-2", "--format", "github-env"}
 	testRoot.SetArgs(args)
-	err := testRoot.Execute()
+	err = testRoot.Execute()
 
 	if err == nil {
 		t.Error("Expected error when using github-env format without file destination, got none")

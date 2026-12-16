@@ -19,15 +19,9 @@ import (
 )
 
 func setupExecuteTest(t *testing.T) func() {
-	origRegion := os.Getenv("AWS_REGION")
-	origHome := os.Getenv("HOME")
-	tmpDir, err := os.MkdirTemp("", "params2env-test")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	_ = os.Setenv("AWS_REGION", "eu-central-1")
-	_ = os.Setenv("HOME", tmpDir)
+	t.Helper()
+	t.Setenv("AWS_REGION", "eu-central-1")
+	t.Setenv("HOME", t.TempDir())
 
 	// Replace AWS client globally
 	mockClient := &awstest.MockSSMClient{
@@ -44,9 +38,6 @@ func setupExecuteTest(t *testing.T) func() {
 	}
 
 	return func() {
-		_ = os.Setenv("AWS_REGION", origRegion)
-		_ = os.Setenv("HOME", origHome)
-		_ = os.RemoveAll(tmpDir)
 		aws.NewClient = origNewClient
 	}
 }

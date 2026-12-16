@@ -34,6 +34,7 @@ func setupDeleteFlags(t *testing.T) {
 }
 
 func setupDeleteTest(t *testing.T) *testSetup {
+	t.Helper()
 	ts := setupTest(t)
 	setupDeleteFlags(t)
 	return ts
@@ -122,6 +123,7 @@ type deleteTestCase struct {
 }
 
 func runDeleteTest(t *testing.T, ts *testSetup, tt deleteTestCase, mockFunc func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error)) {
+	t.Helper()
 	ts.output.Reset()
 
 	if tt.name != "missing_path" {
