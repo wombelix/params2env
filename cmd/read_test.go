@@ -711,8 +711,8 @@ func TestReadSingleLineGithubEnv(t *testing.T) {
 	if !strings.Contains(content, "test-value") {
 		t.Errorf("Expected value 'test-value' in env file, got:\n%s", content)
 	}
-	if strings.Contains(content, "<<EOF") {
-		t.Errorf("Single-line value should not use <<EOF, got:\n%s", content)
+	if strings.Contains(content, "<<") {
+		t.Errorf("Single-line value should not use a delimiter, got:\n%s", content)
 	}
 }
 
@@ -749,14 +749,14 @@ line3`
 		}
 	})
 
-	// Env file should contain <<EOF block
+	// Env file should contain a random delimiter block
 	data, err := os.ReadFile(tmpEnvFile)
 	if err != nil {
 		t.Fatalf("failed to read github env file: %v", err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "<<EOF") {
-		t.Errorf("Expected <<EOF syntax for multi-line value, got:\n%s", content)
+	if !strings.Contains(content, "<<ghadelimiter_") {
+		t.Errorf("Expected random delimiter syntax for multi-line value, got:\n%s", content)
 	}
 
 	// All lines preserved
@@ -830,6 +830,39 @@ func TestShellQuote(t *testing.T) {
 			got := shellQuote(tt.value)
 			if got != tt.want {
 				t.Errorf("shellQuote(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGithubEnvEntry(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{name: "single_line", value: "test-value", want: "PARAM=test-value"},
+		{name: "multi_line_without_trailing_newline", value: "a\nb", want: "PARAM<<DELIM\na\nb\nDELIM"},
+		{name: "multi_line_with_trailing_newline", value: "a\nb\n", want: "PARAM<<DELIM\na\nb\nDELIM"},
+		{name: "injection_attempt", value: "a\nEOF\nBASH_ENV=/tmp/x", want: "PARAM<<DELIM\na\nEOF\nBASH_ENV=/tmp/x\nDELIM"},
+		{name: "value_contains_delimiter", value: "a\nDELIM\nBASH_ENV=/tmp/x", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := githubEnvEntry("PARAM", tt.value, "DELIM")
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("githubEnvEntry(%q) expected error, got %q", tt.value, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("githubEnvEntry(%q) unexpected error: %v", tt.value, err)
+			}
+			if got != tt.want {
+				t.Errorf("githubEnvEntry(%q) = %q, want %q", tt.value, got, tt.want)
 			}
 		})
 	}

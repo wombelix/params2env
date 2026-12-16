@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 2.2
+Next step: 2.3
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -837,7 +837,7 @@ Next step: 2.2
 | 1.6 | F1, F9 | done | New workflow uses v7 actions with SHA pins (F5). setup-go sets GOTOOLCHAIN=local, so CI needed E1 first. 4.1 moved before 2.1. Proof on GitHub is part of deferred task 2. |
 | 4.1 | E1 | done | Done before 2.1 for CI (see 1.6). govulncheck now scans go1.27.5: no reachable issues. Building with 1.27.5 in the release workflow stays with F2 (6.1). |
 | 2.1 | A1 | done | New `shellQuote` in `cmd/read.go`. Help text updated. README examples stay for 8.4. |
-| 2.2 | A2, A3 | todo | |
+| 2.2 | A2, A3 | done | New `githubEnvEntry` in `cmd/read.go`. Delimiter is `ghadelimiter_` plus `crypto/rand.Text()`, like actions/toolkit but without a UUID. Error when the value contains the delimiter anywhere, as in the toolkit, not only on its own line. |
 | 2.3 | A4 | todo | |
 | 2.4 | A6 | todo | |
 | 2.5 | A5 | todo | |

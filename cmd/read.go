@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -288,13 +289,12 @@ func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
 	var fileContent []string
 
 	for _, out := range outputs {
-		if strings.Contains(out.value, "\n") {
-			// Multi-line value: EOF syntax
-			fileContent = append(fileContent, fmt.Sprintf("%s<<EOF\n%sEOF", out.name, out.value))
-		} else {
-			// Single-line value: normal KEY=value
-			fileContent = append(fileContent, fmt.Sprintf("%s=%s", out.name, out.value))
+		delimiter := "ghadelimiter_" + rand.Text()
+		entry, err := githubEnvEntry(out.name, out.value, delimiter)
+		if err != nil {
+			return err
 		}
+		fileContent = append(fileContent, entry)
 	}
 
 	outputFile := readFile
@@ -306,6 +306,25 @@ func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
 		return appendToFile(outputFile, strings.Join(fileContent, "\n")+"\n")
 	}
 	return nil
+}
+
+// githubEnvEntry formats one GITHUB_ENV entry. Multi-line values use the
+// delimiter syntax, which needs the delimiter on its own line.
+// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#multiline-strings
+func githubEnvEntry(name, value, delimiter string) (string, error) {
+	if !strings.Contains(value, "\n") {
+		return name + "=" + value, nil
+	}
+
+	// Same check as actions/toolkit, so a value cannot end the block early.
+	if strings.Contains(value, delimiter) {
+		return "", fmt.Errorf("value of %s contains the delimiter %q", name, delimiter)
+	}
+
+	if !strings.HasSuffix(value, "\n") {
+		value += "\n"
+	}
+	return name + "<<" + delimiter + "\n" + value + delimiter, nil
 }
 
 func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
