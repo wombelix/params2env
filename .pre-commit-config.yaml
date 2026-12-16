@@ -45,7 +45,8 @@ repos:
   -   repo: https://github.com/golangci/golangci-lint
       rev: v2.16.0
       hooks:
-      -   id: golangci-lint
+      -   id: golangci-lint-full
+          args: [--new-from-merge-base=origin/main]
       -   id: golangci-lint-fmt
       -   id: golangci-lint-config-verify
   # AWS Cloudformation
