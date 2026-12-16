@@ -12,6 +12,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
+
+	"github.com/wombelix/params2env/internal/aws/awstest"
 )
 
 func TestGetParameter(t *testing.T) {
@@ -91,7 +93,7 @@ func TestGetParameter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &Client{
-				SSMClient: &MockSSMClient{
+				SSMClient: &awstest.MockSSMClient{
 					GetParamFunc: tt.mockFunc,
 				},
 			}
@@ -213,7 +215,7 @@ func TestCreateParameter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &Client{
-				SSMClient: &MockSSMClient{
+				SSMClient: &awstest.MockSSMClient{
 					PutParamFunc: tt.mockFunc,
 				},
 			}
@@ -333,7 +335,7 @@ func TestModifyParameter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &Client{
-				SSMClient: &MockSSMClient{
+				SSMClient: &awstest.MockSSMClient{
 					GetParamFunc: tt.getFunc,
 					PutParamFunc: tt.putFunc,
 				},
@@ -401,12 +403,12 @@ func TestNewClient(t *testing.T) {
 func TestDeleteParameter(t *testing.T) {
 	tests := []struct {
 		name    string
-		mock    *MockSSMClient
+		mock    *awstest.MockSSMClient
 		wantErr bool
 	}{
 		{
 			name: "successful_delete",
-			mock: &MockSSMClient{
+			mock: &awstest.MockSSMClient{
 				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					return &ssm.DeleteParameterOutput{}, nil
 				},
@@ -415,7 +417,7 @@ func TestDeleteParameter(t *testing.T) {
 		},
 		{
 			name: "parameter_not_found",
-			mock: &MockSSMClient{
+			mock: &awstest.MockSSMClient{
 				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					return nil, &types.ParameterNotFound{}
 				},
@@ -424,7 +426,7 @@ func TestDeleteParameter(t *testing.T) {
 		},
 		{
 			name: "aws_error",
-			mock: &MockSSMClient{
+			mock: &awstest.MockSSMClient{
 				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					return nil, fmt.Errorf("AWS error")
 				},

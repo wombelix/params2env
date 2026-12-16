@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 )
 
 func containsString(s, substr string) bool {
@@ -68,7 +69,7 @@ func setupTest(t *testing.T) *testSetup {
 	}
 }
 
-func (ts *testSetup) setupMockClient(mockClient *aws.MockSSMClient) {
+func (ts *testSetup) setupMockClient(mockClient *awstest.MockSSMClient) {
 	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
 		return &aws.Client{SSMClient: mockClient}, nil
 	}

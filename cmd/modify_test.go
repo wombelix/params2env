@@ -11,7 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
-	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 )
 
 type modifyFlags struct {
@@ -88,7 +88,7 @@ func TestRunModify(t *testing.T) {
 			ts.output.Reset()
 
 			existingValue := "existing-value"
-			mockClient := &aws.MockSSMClient{
+			mockClient := &awstest.MockSSMClient{
 				GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 					return &ssm.GetParameterOutput{
 						Parameter: &ssmtypes.Parameter{

@@ -11,7 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
-	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 )
 
 type deleteFlags struct {
@@ -130,7 +130,7 @@ func runDeleteTest(t *testing.T, ts *testSetup, tt deleteTestCase, mockFunc func
 	ts.output.Reset()
 
 	if tt.name != "missing_path" {
-		mockClient := &aws.MockSSMClient{DeleteParamFunc: mockFunc}
+		mockClient := &awstest.MockSSMClient{DeleteParamFunc: mockFunc}
 		ts.setupMockClient(mockClient)
 	}
 
@@ -243,7 +243,7 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 			ts.output.Reset()
 
 			callCount := 0
-			mockClient := &aws.MockSSMClient{
+			mockClient := &awstest.MockSSMClient{
 				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					callCount++
 					if callCount == 1 {

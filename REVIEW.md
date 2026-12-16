@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 1.5
+Next step: X.2
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -832,7 +832,7 @@ Next step: 1.5
 | 1.2 | D8 | done | Full run reports 264 issues: the review count minus depguard 51 and gofmt 7. Cleaned in phase 7. |
 | 1.3 | D7, D9 | done | |
 | 1.4 | D3, A9 | done | |
-| 1.5 | D2 | todo | |
+| 1.5 | D2 | done | ssm_test.go is package aws, so it also imports awstest. |
 | X.2 | X7 | todo | |
 | 1.6 | F1, F9 | todo | |
 | 2.1 | A1 | todo | |

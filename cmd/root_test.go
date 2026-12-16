@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 )
 
 func setupExecuteTest(t *testing.T) func() {
@@ -27,7 +28,7 @@ func setupExecuteTest(t *testing.T) func() {
 	_ = os.Setenv("HOME", tmpDir)
 
 	// Replace AWS client globally
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value"
 			return &ssm.GetParameterOutput{

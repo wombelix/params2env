@@ -13,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 	"github.com/wombelix/params2env/internal/config"
 )
 
@@ -120,7 +121,7 @@ func TestRunCreate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ts.output.Reset()
 
-			mockClient := &aws.MockSSMClient{
+			mockClient := &awstest.MockSSMClient{
 				PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 					return &ssm.PutParameterOutput{}, nil
 				},
@@ -179,7 +180,7 @@ role: arn:aws:iam::123456789012:role/test
 `)
 	ts.setupConfigFile(t, configContent)
 
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},
@@ -271,7 +272,7 @@ func TestInvalidAWSRegionEnvVar(t *testing.T) {
 	}
 
 	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-		return &aws.Client{SSMClient: &aws.MockSSMClient{}}, nil
+		return &aws.Client{SSMClient: &awstest.MockSSMClient{}}, nil
 	}
 
 	setupCreateFlags()
@@ -538,7 +539,7 @@ func TestExplicitEmptyValueFlag(t *testing.T) {
 	ts := setupTest(t)
 	t.Cleanup(ts.cleanup)
 
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},

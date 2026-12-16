@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package aws
+// Package awstest provides a mock SSM client for tests.
+package awstest
 
 import (
 	"context"

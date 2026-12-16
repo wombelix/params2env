@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
+	"github.com/wombelix/params2env/internal/aws/awstest"
 	"github.com/wombelix/params2env/internal/config"
 )
 
@@ -40,7 +41,7 @@ func setupReadTest(t *testing.T) *readTestSetup {
 	os.Setenv("AWS_REGION", "eu-central-1")
 
 	origNewClient := aws.NewClient
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value"
 			return &ssm.GetParameterOutput{
@@ -144,7 +145,7 @@ func TestRunRead(t *testing.T) {
 			mockError: fmt.Errorf("ParameterNotFound"),
 			setupFunc: func() {
 				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-					return &aws.Client{SSMClient: &aws.MockSSMClient{
+					return &aws.Client{SSMClient: &awstest.MockSSMClient{
 						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 							return nil, fmt.Errorf("ParameterNotFound")
 						},
@@ -158,7 +159,7 @@ func TestRunRead(t *testing.T) {
 			wantErr: true,
 			setupFunc: func() {
 				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-					return &aws.Client{SSMClient: &aws.MockSSMClient{
+					return &aws.Client{SSMClient: &awstest.MockSSMClient{
 						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 							return nil, aws.ErrNoAccess
 						},
@@ -172,7 +173,7 @@ func TestRunRead(t *testing.T) {
 			wantErr: true,
 			setupFunc: func() {
 				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-					return &aws.Client{SSMClient: &aws.MockSSMClient{
+					return &aws.Client{SSMClient: &awstest.MockSSMClient{
 						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 							return nil, fmt.Errorf("throttling error")
 						},
@@ -185,7 +186,7 @@ func TestRunRead(t *testing.T) {
 			args:    []string{"--path", "/test/param", "--file", "/invalid/path/test.env"},
 			wantErr: true,
 			setupFunc: func() {
-				mockClient := &aws.MockSSMClient{
+				mockClient := &awstest.MockSSMClient{
 					GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 						value := "test-value"
 						return &ssm.GetParameterOutput{
@@ -255,7 +256,7 @@ func TestRunReadWithConfig(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()
 
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value-" + *input.Name
 			return &ssm.GetParameterOutput{
@@ -459,7 +460,7 @@ func TestErrorMessageFormatting(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-				return &aws.Client{SSMClient: &aws.MockSSMClient{
+				return &aws.Client{SSMClient: &awstest.MockSSMClient{
 					GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 						return nil, tt.mockError
 					},
@@ -724,7 +725,7 @@ func TestReadMultiLineGithubEnv(t *testing.T) {
 line2
 line3`
 
-	mockClient := &aws.MockSSMClient{
+	mockClient := &awstest.MockSSMClient{
 		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			return &ssm.GetParameterOutput{
 				Parameter: &types.Parameter{Value: &multiLineValue},
