@@ -4,7 +4,7 @@
 
 module github.com/wombelix/params2env
 
-go 1.24.0
+go 1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.36.1
