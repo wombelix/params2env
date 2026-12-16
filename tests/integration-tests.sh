@@ -29,14 +29,14 @@ validate_environment() {
 
     if [ -z "${PRIMARY_REGION}" ]; then
         missing_vars+=("PRIMARY_REGION")
-    elif ! [[ "${PRIMARY_REGION}" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]; then
+    elif ! [[ "${PRIMARY_REGION}" =~ ^[a-z]{2,4}(-[a-z]+)+-[0-9]$ ]]; then
         echo -e "${RED}Error: PRIMARY_REGION must be a valid AWS region (e.g., eu-central-1)${NC}"
         return 1
     fi
 
     if [ -z "${SECONDARY_REGION}" ]; then
         missing_vars+=("SECONDARY_REGION")
-    elif ! [[ "${SECONDARY_REGION}" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]; then
+    elif ! [[ "${SECONDARY_REGION}" =~ ^[a-z]{2,4}(-[a-z]+)+-[0-9]$ ]]; then
         echo -e "${RED}Error: SECONDARY_REGION must be a valid AWS region (e.g., eu-west-1)${NC}"
         return 1
     fi

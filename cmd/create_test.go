@@ -252,76 +252,58 @@ func TestGetReplicaKMSKeyID(t *testing.T) {
 		region      string
 		expected    string
 		expectError bool
+		errMsg      string
 	}{
 		{
-			name:        "valid_arn",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012",
-			region:      "us-west-2",
-			expected:    "arn:aws:kms:us-west-2:123456789012:key/12345678-1234-1234-1234-123456789012",
-			expectError: false,
+			name:     "multi_region_arn",
+			kmsKeyID: "arn:aws:kms:us-east-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+			region:   "us-west-2",
+			expected: "arn:aws:kms:us-west-2:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
 		},
 		{
-			name:        "alias",
-			kmsKeyID:    "alias/my-key",
-			region:      "us-west-2",
-			expected:    "alias/my-key",
-			expectError: false,
+			name:     "multi_region_arn_keeps_partition",
+			kmsKeyID: "arn:aws-eusc:kms:eusc-de-east-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+			region:   "eusc-de-west-1",
+			expected: "arn:aws-eusc:kms:eusc-de-west-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
 		},
 		{
-			name:        "key_id",
+			name:     "multi_region_key_id",
+			kmsKeyID: "mrk-1234abcd12ab34cd56ef1234567890ab",
+			region:   "us-west-2",
+			expected: "mrk-1234abcd12ab34cd56ef1234567890ab",
+		},
+		{
+			name:     "alias",
+			kmsKeyID: "alias/my-key",
+			region:   "us-west-2",
+			expected: "alias/my-key",
+		},
+		{
+			name:     "alias_arn",
+			kmsKeyID: "arn:aws:kms:us-east-1:123456789012:alias/my-key",
+			region:   "us-west-2",
+			expected: "arn:aws:kms:us-east-1:123456789012:alias/my-key",
+		},
+		{
+			name:        "single_region_key_id",
 			kmsKeyID:    "12345678-1234-1234-1234-123456789012",
 			region:      "us-west-2",
-			expected:    "12345678-1234-1234-1234-123456789012",
-			expectError: false,
+			expectError: true,
+			errMsg:      "use an alias or a multi-Region key (mrk-)",
+		},
+		{
+			name:        "single_region_arn",
+			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012",
+			region:      "us-west-2",
+			expectError: true,
+			errMsg:      "use an alias or a multi-Region key (mrk-)",
 		},
 		{
 			name:        "invalid_arn_too_few_parts",
 			kmsKeyID:    "arn:aws:kms:us-east-1",
 			region:      "us-west-2",
-			expected:    "",
 			expectError: true,
-		},
-		{
-			name:        "invalid_arn_too_many_parts",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key:extra:part",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "empty_account",
-			kmsKeyID:    "arn:aws:kms:us-east-1::key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "invalid_service",
-			kmsKeyID:    "arn:aws:s3:us-east-1:123456789012:key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "missing_key_prefix",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "empty_key_id",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key/",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "invalid_arn_prefix",
-			kmsKeyID:    "arn:invalid:kms:us-east-1:123456789012:key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
+			errMsg:      "invalid KMS ARN format",
 		},
 	}
 
@@ -334,13 +316,84 @@ func TestGetReplicaKMSKeyID(t *testing.T) {
 				return
 			}
 
-			if !tt.expectError {
-				if result == nil {
-					t.Error("getReplicaKMSKeyID() returned nil result for valid input")
-					return
+			if tt.expectError {
+				if !strings.Contains(err.Error(), tt.errMsg) {
+					t.Errorf("getReplicaKMSKeyID() error = %v, want error containing %q", err, tt.errMsg)
 				}
-				if *result != tt.expected {
-					t.Errorf("getReplicaKMSKeyID() = %q, want %q", *result, tt.expected)
+				return
+			}
+
+			if result == nil {
+				t.Error("getReplicaKMSKeyID() returned nil result for valid input")
+				return
+			}
+			if *result != tt.expected {
+				t.Errorf("getReplicaKMSKeyID() = %q, want %q", *result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestRunCreateChecksReplicaKMSBeforeWrite(t *testing.T) {
+	ts := setupTest(t)
+	defer ts.cleanup()
+
+	tests := []struct {
+		name       string
+		kms        string
+		wantErr    bool
+		wantKeyIDs []string
+	}{
+		{
+			name:       "single_region_arn_fails_before_write",
+			kms:        "arn:aws:kms:us-west-2:123456789012:key/12345678-1234-1234-1234-123456789012",
+			wantErr:    true,
+			wantKeyIDs: nil,
+		},
+		{
+			name:    "multi_region_arn_writes_both_regions",
+			kms:     "arn:aws:kms:us-west-2:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+			wantErr: false,
+			wantKeyIDs: []string{
+				"arn:aws:kms:us-west-2:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+				"arn:aws:kms:eu-west-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotKeyIDs []string
+			ts.setupMockClient(&awstest.MockSSMClient{
+				PutParamFunc: func(_ context.Context, input *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+					gotKeyIDs = append(gotKeyIDs, *input.KeyId)
+					return &ssm.PutParameterOutput{}, nil
+				},
+			})
+
+			setupCreateFlags()
+			testRoot.AddCommand(createCmd)
+			testRoot.SetArgs([]string{
+				"create",
+				"--path", "/test/param",
+				"--value", "secret",
+				"--type", "SecureString",
+				"--kms", tt.kms,
+				"--region", "us-west-2",
+				"--replica", "eu-west-1",
+			})
+
+			err := testRoot.Execute()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("runCreate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if len(gotKeyIDs) != len(tt.wantKeyIDs) {
+				t.Fatalf("PutParameter calls = %v, want %v", gotKeyIDs, tt.wantKeyIDs)
+			}
+			for i := range tt.wantKeyIDs {
+				if gotKeyIDs[i] != tt.wantKeyIDs[i] {
+					t.Errorf("KeyId of call %d = %q, want %q", i, gotKeyIDs[i], tt.wantKeyIDs[i])
 				}
 			}
 		})
@@ -542,14 +595,13 @@ func TestCreateInReplicaRegionKMSHint(t *testing.T) {
 			createPath = "/test/param"
 			createValue = "test"
 			createType = "SecureString"
-			createKMS = "alias/test"
 			createReplica = "eu-west-1"
 			t.Cleanup(func() {
-				createKMS = ""
 				createReplica = ""
 			})
+			replicaKMSKeyID := "alias/test"
 
-			err := createInReplicaRegion()
+			err := createInReplicaRegion(&replicaKMSKeyID)
 			if err == nil {
 				t.Fatal("expected error, got none")
 			}

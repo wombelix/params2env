@@ -139,12 +139,22 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// Check the replica key before the first write.
+	var replicaKMSKeyID *string
+	if createReplica != "" && createKMS != "" {
+		replicaKMSKeyID, err = getReplicaKMSKeyID(createKMS, createReplica)
+		if err != nil {
+			return fmt.Errorf("failed to process KMS key for replica region: %w", err)
+		}
+	}
+
 	if err := createInPrimaryRegion(); err != nil {
 		return err
 	}
 
 	if createReplica != "" {
-		if err := createInReplicaRegion(); err != nil {
+		err := createInReplicaRegion(replicaKMSKeyID)
+		if err != nil {
 			return err
 		}
 	}
@@ -219,20 +229,12 @@ func createInPrimaryRegion() error {
 	return nil
 }
 
-func createInReplicaRegion() error {
+// replicaKMSKeyID is nil when no KMS key is set.
+func createInReplicaRegion(replicaKMSKeyID *string) error {
 	ctx := context.Background()
 	replicaClient, err := aws.NewClient(ctx, createReplica, createRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
-	}
-
-	var replicaKMSKeyID *string
-	if createKMS != "" {
-		var err error
-		replicaKMSKeyID, err = getReplicaKMSKeyID(createKMS, createReplica)
-		if err != nil {
-			return fmt.Errorf("failed to process KMS key for replica region: %w", err)
-		}
 	}
 
 	if err := replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite); err != nil {
@@ -248,37 +250,37 @@ func createInReplicaRegion() error {
 	return nil
 }
 
-// For aliases or key IDs, returns input unchanged. For ARNs, builds a new ARN for the replica region.
+// getReplicaKMSKeyID returns the KMS key to use in the replica Region.
+// Aliases, alias ARNs and multi-Region key IDs are returned unchanged.
+// A multi-Region key ARN gets the replica Region.
+// Single-Region keys exist in one Region only, so they return an error.
+// The key format was already checked by validation.ValidateKMSKey.
 func getReplicaKMSKeyID(kmsKeyID, replicaRegion string) (*string, error) {
+	singleRegionErr := fmt.Errorf("KMS key %s is a single-Region key and does not exist in region %s: use an alias or a multi-Region key (mrk-)", kmsKeyID, replicaRegion)
+
 	if !strings.HasPrefix(kmsKeyID, "arn:") {
-		return &kmsKeyID, nil
+		if strings.HasPrefix(kmsKeyID, "alias/") || strings.HasPrefix(kmsKeyID, "mrk-") {
+			return &kmsKeyID, nil
+		}
+		return nil, singleRegionErr
 	}
 
+	// Format: arn:partition:kms:region:account:resource
 	arnParts := strings.Split(kmsKeyID, ":")
 	if len(arnParts) != 6 {
 		return nil, fmt.Errorf("invalid KMS ARN format: %s", kmsKeyID)
 	}
 
-	if arnParts[0] != "arn" || arnParts[1] != "aws" || arnParts[2] != "kms" {
-		return nil, fmt.Errorf("invalid KMS ARN format: %s", kmsKeyID)
+	resource := arnParts[5]
+	if strings.HasPrefix(resource, "alias/") {
+		return &kmsKeyID, nil
+	}
+	if !strings.HasPrefix(resource, "key/mrk-") {
+		return nil, singleRegionErr
 	}
 
-	accountID := arnParts[4]
-	if accountID == "" {
-		return nil, fmt.Errorf("missing account ID in KMS ARN: %s", kmsKeyID)
-	}
-
-	keyPart := arnParts[5]
-	if !strings.HasPrefix(keyPart, "key/") {
-		return nil, fmt.Errorf("invalid key format in KMS ARN: %s", kmsKeyID)
-	}
-
-	keyID := strings.TrimPrefix(keyPart, "key/")
-	if keyID == "" {
-		return nil, fmt.Errorf("missing key ID in KMS ARN: %s", kmsKeyID)
-	}
-
-	replicaARN := fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", replicaRegion, accountID, keyID)
+	arnParts[3] = replicaRegion
+	replicaARN := strings.Join(arnParts, ":")
 	return &replicaARN, nil
 }
 

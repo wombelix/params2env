@@ -67,7 +67,7 @@ func TestRunModify(t *testing.T) {
 		},
 		{
 			name:    "invalid_path_format",
-			flags:   modifyFlags{path: "invalid-path", value: "test"},
+			flags:   modifyFlags{path: "invalid/path", value: "test"},
 			wantErr: true,
 		},
 		{

@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 5.3
+Next step: 5.4
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -856,7 +856,7 @@ Next step: 5.3
 | 4.2 | E2, E3 | done | Versions are newer than listed in E3, for example aws-sdk-go-v2 v1.51.0 and ssm v1.86.1. New transitive modules: `aws-sdk-go-v2/service/signin` and `aws-sdk-go-v2/internal/v4a` (from config, credentials, sts). `internal/ini` was removed. govulncheck reports no issues. |
 | 5.1 | C1 | done | New `readAllFromStdin` in `cmd/common.go` for piped input in create and modify. It removes one trailing `\n` or `\r\n`. The interactive String prompt in create still reads one line, so the old function is now `readLineFromStdin`. |
 | 5.2 | C2, C3 | done | Modify checks existence with the new private `getParameter(ctx, name, false)`. `GetParameter` calls it with `true`. The C2 question in deferred task 1 stays open, the fix is safe either way. |
-| 5.3 | C5, C9, C10 | todo | |
+| 5.3 | C5, C9, C10 | done | `runCreate` calls `getReplicaKMSKeyID` before the first write and passes the result to `createInReplicaRegion`. The replica ARN keeps its partition. A flat name must match `^[a-zA-Z0-9_.-]+$`, a name with `/` must start with `/`. `TestRunModify` used `invalid-path`, now a valid flat name, and uses `invalid/path`. The lint hook changed one new `fmt.Errorf` to `errors.New` (perfsprint). Not verified: that SSM accepts an alias ARN as `KeyId`, the SSM docs do not list the formats. |
 | 5.4 | C4 | todo | |
 | 5.5 | C6 | todo | |
 | 6.1 | F2, F5 | todo | |

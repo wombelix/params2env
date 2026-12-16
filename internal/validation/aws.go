@@ -6,26 +6,43 @@
 package validation
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
 
+// Parts of the patterns below. Partitions aws-cn and aws-us-gov are left out on purpose.
+const (
+	partitionPattern = `aws(-eusc)?`
+	regionPattern    = `[a-z]{2,4}(-[a-z]+)+-\d`
+	keyIDPattern     = `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|mrk-[0-9a-f]{32})`
+	aliasPattern     = `alias/[a-zA-Z0-9/_-]+`
+)
+
 var (
 	parameterPathRegex = regexp.MustCompile(`^/[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$`)
-	regionRegex        = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
-	kmsKeyIDRegex      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	kmsAliasRegex      = regexp.MustCompile(`^alias/[a-zA-Z0-9/_-]+$`)
-	kmsArnRegex        = regexp.MustCompile(`^arn:aws:kms:[a-z]{2}(-[a-z]+)+-\d:\d{12}:key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	roleArnRegex       = regexp.MustCompile(`^arn:aws:iam::\d{12}:role/[a-zA-Z0-9+=,.@_-]+(/[a-zA-Z0-9+=,.@_-]+)*$`)
+	flatNameRegex      = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+	regionRegex        = regexp.MustCompile(`^` + regionPattern + `$`)
+	kmsKeyIDRegex      = regexp.MustCompile(`^` + keyIDPattern + `$`)
+	kmsAliasRegex      = regexp.MustCompile(`^` + aliasPattern + `$`)
+	kmsArnRegex        = regexp.MustCompile(`^arn:` + partitionPattern + `:kms:` + regionPattern + `:\d{12}:(key/` + keyIDPattern + `|` + aliasPattern + `)$`)
+	roleArnRegex       = regexp.MustCompile(`^arn:` + partitionPattern + `:iam::\d{12}:role/[a-zA-Z0-9+=,.@_-]+(/[a-zA-Z0-9+=,.@_-]+)*$`)
 )
 
 func ValidateParameterPath(path string) error {
 	if path == "" {
 		return fmt.Errorf("parameter path cannot be empty")
 	}
+	// SSM needs a leading '/' only for names in a hierarchy.
+	if !strings.Contains(path, "/") {
+		if !flatNameRegex.MatchString(path) {
+			return fmt.Errorf("invalid parameter path format: %s", path)
+		}
+		return nil
+	}
 	if !strings.HasPrefix(path, "/") {
-		return fmt.Errorf("parameter path must start with '/'")
+		return errors.New("parameter path with '/' must start with '/'")
 	}
 	if strings.HasSuffix(path, "/") {
 		return fmt.Errorf("parameter path must not end with '/'")
@@ -50,7 +67,7 @@ func ValidateRegion(region string) error {
 	return nil
 }
 
-// Accepts key ID, alias, or ARN. Empty is ok.
+// ValidateKMSKey accepts a key ID, multi-Region key ID, alias, key ARN or alias ARN. Empty is ok.
 func ValidateKMSKey(key string) error {
 	if key == "" {
 		return nil
