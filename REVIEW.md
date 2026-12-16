@@ -371,9 +371,9 @@ Each `[run]` finding below names the command that shows it.
   (used by markdownlint-cli2) does not know it, so code blocks are
   length-checked. `tpl` already has the right option.
   Fix: replace it with `code_blocks: false`.
-* **D10** Low `[src]` `cmd/read_test.go`. Found in step 7.1. The
-  file has about 1300 lines, far above the 500 line limit for code
-  files.
+* **D10** Low `[src]` `cmd/read_test.go`, `cmd/create_test.go`.
+  Found in step 7.1. The files have about 1300 and 660 lines, above
+  the 500 line limit for code files.
   Fix (decided): split it by concern into files of at most 300 lines
   of code. Move code only, no change in behavior.
 
@@ -787,8 +787,8 @@ One step per group, each with the tests still passing.
 2. noinlineerr: split `if err := f(); err != nil` into two lines.
 3. revive and perfsprint.
 4. gocognit, nestif, govet and modernize.
-5. D10: split `cmd/read_test.go`. Runs after step 1 and before
-   step 2, because step 2 grows the file.
+5. D10: split `cmd/read_test.go` and `cmd/create_test.go`. Runs
+   after step 1 and before step 2, because step 2 grows the file.
 
 ### Phase 8: integration script, docs and release
 
@@ -831,7 +831,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 7.5
+Next step: 7.2
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -873,7 +873,7 @@ Next step: 7.5
 | 6.5 | E4 | done | New `renovate.json5` in the format of `k8s-mgmt`. The `go` rule also has `matchDepTypes: ['golang']`, as in the gomod manager docs. `wombelix/build-helper-scripts` gets `pinDigests: false`, because its reusable workflows follow `main` until that repo has releases. No automerge for now. The validator hook checks the file as global config, which is how the upstream hook works. Proof on GitHub is part of deferred task 2. |
 | 6.6 | F8 | done | `lint` and `vuln` use `go run` with the versions of the pre-commit hook and `ci.yml`. Renovate does not track them in `Taskfile.yml`, so bump them by hand with the hook and `ci.yml`. `check` has no gofmt call, the gofmt formatter runs in `lint`. `task check` fails until phase 7 removes the 215 old lint issues. |
 | 7.1 | D4 | done | All 40 issues fixed. Full lint now reports 169 issues, none of errcheck, gosec, usetesting or thelper. golangci-lint reports one issue per line by default (`uniq-by-line`), so fixes revealed hidden issues on the same lines: noinlineerr behind gosec, usetesting (`os.Chdir`) behind noinlineerr. The lint hook checks changed lines, so these were fixed here too. Config tests use `t.Chdir`, so `testEnv` and its cleanup were removed. `setupTestEnv` now returns the temp dir. Tests that unset a variable call `t.Setenv(name, "")` first, so the old value comes back. |
-| 7.5 | D10 | todo | |
+| 7.5 | D10 | done | Move only, checked by comparing the declarations and the sorted body lines before and after, and the count of test runs (226). `create_test.go` was added on request. Shared read helpers moved to the new `cmd/helpers_test.go`. New files: `read_config_test.go`, `read_batch_test.go`, `read_output_test.go`, `read_format_test.go`, `create_replica_test.go`, `create_stdin_test.go`. Lint total stays at 169. |
 | 7.2 | D8 noinlineerr | todo | |
 | 7.3 | D8 revive, perfsprint | todo | |
 | 7.4 | D8 gocognit, nestif, govet, modernize | todo | |
