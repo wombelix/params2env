@@ -7,7 +7,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/logger"
@@ -38,8 +37,6 @@ across regions and secure string parameters using KMS keys.`,
 			return cmd.Help()
 		},
 	}
-
-	osExit = os.Exit // overridable for tests
 )
 
 func init() {

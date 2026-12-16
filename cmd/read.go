@@ -338,7 +338,7 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 }
 
 func appendToFile(filename, content string) error {
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600) //nolint:gosec // G304: output path is chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
 	}

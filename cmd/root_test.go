@@ -16,7 +16,6 @@ import (
 )
 
 func setupExecuteTest(t *testing.T) func() {
-	origOsExit := osExit
 	origRegion := os.Getenv("AWS_REGION")
 	origHome := os.Getenv("HOME")
 	tmpDir, err := os.MkdirTemp("", "params2env-test")
@@ -26,10 +25,6 @@ func setupExecuteTest(t *testing.T) func() {
 
 	_ = os.Setenv("AWS_REGION", "eu-central-1")
 	_ = os.Setenv("HOME", tmpDir)
-
-	osExit = func(code int) {
-		panic(code)
-	}
 
 	// Replace AWS client globally
 	mockClient := &aws.MockSSMClient{
@@ -46,7 +41,6 @@ func setupExecuteTest(t *testing.T) func() {
 	}
 
 	return func() {
-		osExit = origOsExit
 		_ = os.Setenv("AWS_REGION", origRegion)
 		_ = os.Setenv("HOME", origHome)
 		_ = os.RemoveAll(tmpDir)

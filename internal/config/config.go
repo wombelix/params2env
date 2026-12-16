@@ -95,7 +95,7 @@ func fileExists(filename string) bool {
 }
 
 func loadFile(filename string, cfg *Config) error {
-	data, err := os.ReadFile(filename)
+	data, err := os.ReadFile(filename) //nolint:gosec // G304: config path is chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to read config file %s: %w", sanitizeForLog(filename), err)
 	}
