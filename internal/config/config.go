@@ -21,8 +21,6 @@ var ErrInvalidConfig = errors.New("invalid configuration")
 type Config struct {
 	Region    string        `yaml:"region,omitempty"`
 	Replica   string        `yaml:"replica,omitempty"`
-	Prefix    string        `yaml:"prefix,omitempty"`
-	Output    string        `yaml:"output,omitempty"`
 	File      string        `yaml:"file,omitempty"`
 	Upper     *bool         `yaml:"upper,omitempty"`
 	EnvPrefix string        `yaml:"env_prefix,omitempty"`
@@ -36,7 +34,6 @@ type ParamConfig struct {
 	Name   string `yaml:"name"`
 	Env    string `yaml:"env,omitempty"`
 	Region string `yaml:"region,omitempty"`
-	Output string `yaml:"output,omitempty"`
 }
 
 func (c *Config) Validate() error {
@@ -44,10 +41,6 @@ func (c *Config) Validate() error {
 		if param.Name == "" {
 			return fmt.Errorf("%w: parameter at index %d missing name", ErrInvalidConfig, i)
 		}
-	}
-
-	if c.Output != "" && c.Output != "env" && c.Output != "file" {
-		return fmt.Errorf("%w: invalid output format %q (must be 'env' or 'file')", ErrInvalidConfig, c.Output)
 	}
 
 	if c.Format != "" && c.Format != "env" && c.Format != "github-env" {
@@ -112,12 +105,6 @@ func mergeConfig(global, local *Config) {
 	}
 	if local.Replica != "" {
 		global.Replica = local.Replica
-	}
-	if local.Prefix != "" {
-		global.Prefix = local.Prefix
-	}
-	if local.Output != "" {
-		global.Output = local.Output
 	}
 	if local.File != "" {
 		global.File = local.File

@@ -62,8 +62,6 @@ func TestLoadConfig(t *testing.T) {
 	homeContent := []byte(`
 region: eu-central-1
 replica: eu-west-1
-prefix: /home/params
-output: env
 file: ~/.secrets
 upper: true
 env_prefix: HOME_
@@ -86,7 +84,6 @@ params:
 
 	localContent := []byte(`
 region: us-west-2
-prefix: /local/params
 env_prefix: LOCAL_
 role: arn:aws:iam::123:role/local
 kms: alias/local-key
@@ -115,8 +112,6 @@ params:
 			want: &Config{
 				Region:    "us-west-2",                   // From local config
 				Replica:   "eu-west-1",                   // From home config
-				Prefix:    "/local/params",               // From local config
-				Output:    "env",                         // From home config
 				File:      "~/.secrets",                  // From home config
 				Upper:     boolPtr(true),                 // From home config
 				EnvPrefix: "LOCAL_",                      // From local config
@@ -251,8 +246,6 @@ func TestMergeConfig(t *testing.T) {
 			global: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
 				Upper:     boolPtr(false),
 				EnvPrefix: "GLOBAL_",
@@ -266,8 +259,6 @@ func TestMergeConfig(t *testing.T) {
 			local: &Config{
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
-				Prefix:    "/local",
-				Output:    "file",
 				File:      "./local.env",
 				Upper:     boolPtr(true),
 				EnvPrefix: "LOCAL_",
@@ -281,8 +272,6 @@ func TestMergeConfig(t *testing.T) {
 			want: &Config{
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
-				Prefix:    "/local",
-				Output:    "file",
 				File:      "./local.env",
 				Upper:     boolPtr(true),
 				EnvPrefix: "LOCAL_",
@@ -299,8 +288,6 @@ func TestMergeConfig(t *testing.T) {
 			global: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
 				Upper:     boolPtr(false),
 				EnvPrefix: "GLOBAL_",
@@ -315,8 +302,6 @@ func TestMergeConfig(t *testing.T) {
 			want: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
 				Upper:     boolPtr(false),
 				EnvPrefix: "GLOBAL_",
