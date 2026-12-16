@@ -126,7 +126,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 	if modifyReplica != "" {
 		if err := modifyInReplicaRegion(); err != nil {
-			return err
+			return fmt.Errorf("parameter '%s' was modified in region '%s' but not in replica region '%s': %w", modifyPath, modifyRegion, modifyReplica, err)
 		}
 	}
 

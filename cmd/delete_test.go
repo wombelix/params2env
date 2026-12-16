@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -273,6 +274,51 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.errorContains) {
 					t.Errorf("TestDeleteReplicaNotFound() error = %v, should contain %q", err, tt.errorContains)
 				}
+			}
+		})
+	}
+}
+
+func TestRunDeleteReplicaFailure(t *testing.T) {
+	ts := setupDeleteTest(t)
+	t.Cleanup(ts.cleanup)
+
+	tests := []struct {
+		name          string
+		replicaErr    error
+		errorContains string
+	}{
+		{
+			name:          "replica_delete_fails_after_primary",
+			replicaErr:    errors.New("replica delete failed"),
+			errorContains: "parameter '/test/param' was deleted in region 'us-west-2' but not in replica region 'eu-west-1'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			callCount := 0
+			ts.setupMockClient(&awstest.MockSSMClient{
+				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+					callCount++
+					if callCount == 1 {
+						return &ssm.DeleteParameterOutput{}, nil
+					}
+					return nil, tt.replicaErr
+				},
+			})
+
+			testRoot.SetArgs([]string{"delete", "--path", "/test/param", "--region", "us-west-2", "--replica", "eu-west-1"})
+
+			err := testRoot.Execute()
+			if err == nil {
+				t.Fatal("expected error, got none")
+			}
+			if !strings.Contains(err.Error(), tt.errorContains) {
+				t.Errorf("error = %v, should contain %q", err, tt.errorContains)
+			}
+			if !strings.Contains(err.Error(), tt.replicaErr.Error()) {
+				t.Errorf("error = %v, should contain the replica error %q", err, tt.replicaErr)
 			}
 		})
 	}

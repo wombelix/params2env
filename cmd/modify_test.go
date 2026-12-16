@@ -6,7 +6,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -177,6 +179,57 @@ func TestReadModifyValueInteractive(t *testing.T) {
 			}
 			if value != tt.wantValue {
 				t.Errorf("readModifyValueInteractive() = %q, want %q", value, tt.wantValue)
+			}
+		})
+	}
+}
+
+func TestRunModifyReplicaFailure(t *testing.T) {
+	ts := setupTest(t)
+	t.Cleanup(ts.cleanup)
+
+	tests := []struct {
+		name          string
+		replicaErr    error
+		errorContains string
+	}{
+		{
+			name:          "replica_write_fails_after_primary",
+			replicaErr:    errors.New("replica write failed"),
+			errorContains: "parameter '/test/param' was modified in region 'us-west-2' but not in replica region 'eu-west-1'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			existingValue := "existing-value"
+			callCount := 0
+			ts.setupMockClient(&awstest.MockSSMClient{
+				GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					return &ssm.GetParameterOutput{Parameter: &ssmtypes.Parameter{Value: &existingValue}}, nil
+				},
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+					callCount++
+					if callCount == 1 {
+						return &ssm.PutParameterOutput{}, nil
+					}
+					return nil, tt.replicaErr
+				},
+			})
+
+			setupModifyFlags()
+			testRoot.AddCommand(modifyCmd)
+			testRoot.SetArgs([]string{"modify", "--path", "/test/param", "--value", "test", "--region", "us-west-2", "--replica", "eu-west-1"})
+
+			err := testRoot.Execute()
+			if err == nil {
+				t.Fatal("expected error, got none")
+			}
+			if !strings.Contains(err.Error(), tt.errorContains) {
+				t.Errorf("error = %v, should contain %q", err, tt.errorContains)
+			}
+			if !strings.Contains(err.Error(), tt.replicaErr.Error()) {
+				t.Errorf("error = %v, should contain the replica error %q", err, tt.replicaErr)
 			}
 		})
 	}

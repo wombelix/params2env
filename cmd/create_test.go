@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -609,6 +610,53 @@ func TestCreateInReplicaRegionKMSHint(t *testing.T) {
 			gotHint := strings.Contains(err.Error(), "Hint:")
 			if gotHint != tt.wantHint {
 				t.Errorf("hint in error = %v, want %v, error: %v", gotHint, tt.wantHint, err)
+			}
+		})
+	}
+}
+
+func TestRunCreateReplicaFailure(t *testing.T) {
+	ts := setupTest(t)
+	t.Cleanup(ts.cleanup)
+
+	tests := []struct {
+		name          string
+		replicaErr    error
+		errorContains string
+	}{
+		{
+			name:          "replica_write_fails_after_primary",
+			replicaErr:    errors.New("replica write failed"),
+			errorContains: "parameter '/test/param' was created in region 'us-west-2' but not in replica region 'eu-west-1'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			callCount := 0
+			ts.setupMockClient(&awstest.MockSSMClient{
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+					callCount++
+					if callCount == 1 {
+						return &ssm.PutParameterOutput{}, nil
+					}
+					return nil, tt.replicaErr
+				},
+			})
+
+			setupCreateFlags()
+			testRoot.AddCommand(createCmd)
+			testRoot.SetArgs([]string{"create", "--path", "/test/param", "--value", "test", "--region", "us-west-2", "--replica", "eu-west-1"})
+
+			err := testRoot.Execute()
+			if err == nil {
+				t.Fatal("expected error, got none")
+			}
+			if !strings.Contains(err.Error(), tt.errorContains) {
+				t.Errorf("error = %v, should contain %q", err, tt.errorContains)
+			}
+			if !strings.Contains(err.Error(), tt.replicaErr.Error()) {
+				t.Errorf("error = %v, should contain the replica error %q", err, tt.replicaErr)
 			}
 		})
 	}

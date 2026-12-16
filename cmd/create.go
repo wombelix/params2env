@@ -155,7 +155,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	if createReplica != "" {
 		err := createInReplicaRegion(replicaKMSKeyID)
 		if err != nil {
-			return err
+			return fmt.Errorf("parameter '%s' was created in region '%s' but not in replica region '%s': %w", createPath, createRegion, createReplica, err)
 		}
 	}
 

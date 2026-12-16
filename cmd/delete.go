@@ -103,7 +103,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	if deleteReplica != "" {
 		if err := deleteInReplicaRegion(); err != nil {
-			return err
+			return fmt.Errorf("parameter '%s' was deleted in region '%s' but not in replica region '%s': %w", deletePath, deleteRegion, deleteReplica, err)
 		}
 	}
 
