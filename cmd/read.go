@@ -360,7 +360,7 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 		}
 
 		for _, param := range params {
-			fmt.Printf("Reading parameter '%s' from region '%s'\n", param.Name, readRegion)
+			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", param.Name, readRegion)
 		}
 
 		return appendToFile(readFile, output)

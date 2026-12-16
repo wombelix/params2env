@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 2.4
+Next step: 2.5
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -839,7 +839,7 @@ Next step: 2.4
 | 2.1 | A1 | done | New `shellQuote` in `cmd/read.go`. Help text updated. README examples stay for 8.4. |
 | 2.2 | A2, A3 | done | New `githubEnvEntry` in `cmd/read.go`. Delimiter is `ghadelimiter_` plus `crypto/rand.Text()`, like actions/toolkit but without a UUID. Error when the value contains the delimiter anywhere, as in the toolkit, not only on its own line. |
 | 2.3 | A4 | done | Validation in `formatEnvName` in `cmd/read.go`, which now returns an error. Prefixes are validated, not mapped. README examples stay for 8.4. |
-| 2.4 | A6 | todo | |
+| 2.4 | A6 | done | Status lines of create, modify and delete stay on stdout. They are not used with `eval`. |
 | 2.5 | A5 | todo | |
 | 2.6 | A7 | todo | |
 | X.1 | X1 | todo | |

@@ -83,3 +83,22 @@ func captureOutput(f func()) string {
 	os.Stdout = stdout
 	return <-outC
 }
+
+func captureStderr(f func()) string {
+	r, w, _ := os.Pipe()
+	stderr := os.Stderr
+	os.Stderr = w
+
+	outC := make(chan string)
+	go func() {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r)
+		outC <- buf.String()
+	}()
+
+	f()
+
+	_ = w.Close()
+	os.Stderr = stderr
+	return <-outC
+}

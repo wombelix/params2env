@@ -5,8 +5,11 @@
 package logger
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -48,4 +51,66 @@ func testLoggerLevel(t *testing.T, level string, wantLevel slog.Level) {
 	if !handler.Enabled(context.Background(), wantLevel) {
 		t.Errorf("Logger level %v not enabled for wanted level %v", level, wantLevel)
 	}
+}
+
+func TestInitLoggerWritesToStderr(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+	}{
+		{"info message", "test log message"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr := captureStdoutAndStderr(t, func() {
+				InitLogger("info")
+				slog.Info(tt.message)
+			})
+
+			if stdout != "" {
+				t.Errorf("Expected empty stdout, got: %q", stdout)
+			}
+			if !strings.Contains(stderr, tt.message) {
+				t.Errorf("Expected %q on stderr, got: %q", tt.message, stderr)
+			}
+		})
+	}
+}
+
+// captureStdoutAndStderr runs f with os.Stdout and os.Stderr replaced by
+// pipes and returns what f wrote to each.
+func captureStdoutAndStderr(t *testing.T, f func()) (string, string) {
+	t.Helper()
+
+	origStdout := os.Stdout
+	origStderr := os.Stderr
+	origDefault := slog.Default()
+
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe() failed: %v", err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe() failed: %v", err)
+	}
+
+	os.Stdout = outW
+	os.Stderr = errW
+
+	f()
+
+	os.Stdout = origStdout
+	os.Stderr = origStderr
+	slog.SetDefault(origDefault)
+	_ = outW.Close()
+	_ = errW.Close()
+
+	var outBuf bytes.Buffer
+	var errBuf bytes.Buffer
+	_, _ = outBuf.ReadFrom(outR)
+	_, _ = errBuf.ReadFrom(errR)
+
+	return outBuf.String(), errBuf.String()
 }

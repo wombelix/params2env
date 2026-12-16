@@ -948,3 +948,42 @@ func TestGithubEnvRequiresFileDestination(t *testing.T) {
 		t.Errorf("Expected error containing %q, got: %v", expectedError, err)
 	}
 }
+
+func TestReadStatusLinesGoToStderr(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		wantStderr string
+	}{
+		{"env file output", "/test/status", "Reading parameter '/test/status'"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanup := setupExecuteTest(t)
+			defer cleanup()
+			setupRootCmd()
+
+			readFormat = "env"
+			readFile = t.TempDir() + "/.env"
+
+			var stdout string
+			stderr := captureStderr(func() {
+				stdout = captureOutput(func() {
+					rootCmd.SetArgs([]string{"read", "--path", tt.path})
+					err := Execute()
+					if err != nil {
+						t.Fatalf("Execute() failed: %v", err)
+					}
+				})
+			})
+
+			if stdout != "" {
+				t.Errorf("Expected empty stdout, got:\n%s", stdout)
+			}
+			if !strings.Contains(stderr, tt.wantStderr) {
+				t.Errorf("Expected %q on stderr, got:\n%s", tt.wantStderr, stderr)
+			}
+		})
+	}
+}
