@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 2.5
+Next step: 2.6
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -840,7 +840,7 @@ Next step: 2.5
 | 2.2 | A2, A3 | done | New `githubEnvEntry` in `cmd/read.go`. Delimiter is `ghadelimiter_` plus `crypto/rand.Text()`, like actions/toolkit but without a UUID. Error when the value contains the delimiter anywhere, as in the toolkit, not only on its own line. |
 | 2.3 | A4 | done | Validation in `formatEnvName` in `cmd/read.go`, which now returns an error. Prefixes are validated, not mapped. README examples stay for 8.4. |
 | 2.4 | A6 | done | Status lines of create, modify and delete stay on stdout. They are not used with `eval`. |
-| 2.5 | A5 | todo | |
+| 2.5 | A5 | done | Check is in `maskValue` in `cmd/read.go`. |
 | 2.6 | A7 | todo | |
 | X.1 | X1 | todo | |
 | 3.1 | D6 | todo | |
@@ -872,7 +872,7 @@ Next step: 2.5
 | 8.1 | G1, G2, G3 | todo | |
 | 8.2 | G4, G5, G6 | todo | |
 | 8.3 | G7 | todo | |
-| 8.4 | H1-H5, C7 | todo | |
+| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). |
 | 8.5 | E5, release | todo | |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |

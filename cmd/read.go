@@ -182,9 +182,13 @@ func handleSingleParameter(cfg *config.Config) error {
 }
 
 // maskValue prints ::add-mask:: commands for GitHub Actions.
+// Outside GitHub Actions it prints nothing, because the command would show the secret.
 // For multi-line values, each line is masked separately.
 // https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#masking-a-value-in-a-log
 func maskValue(value string) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return
+	}
 	for _, line := range strings.Split(value, "\n") {
 		if line != "" {
 			fmt.Printf("::add-mask::%s\n", line)

@@ -628,6 +628,7 @@ func TestReadFormatValidation(t *testing.T) {
 func TestReadFormatGithubEnv(t *testing.T) {
 	rts := setupReadTest(t)
 	defer rts.cleanup()
+	t.Setenv("GITHUB_ACTIONS", "true")
 
 	testFile := filepath.Join(rts.tmpDir, "test.env")
 
@@ -720,6 +721,7 @@ func TestReadMultiLineGithubEnv(t *testing.T) {
 	cleanup := setupExecuteTest(t)
 	defer cleanup()
 	setupRootCmd()
+	t.Setenv("GITHUB_ACTIONS", "true")
 
 	multiLineValue := `line1
 line2
@@ -830,6 +832,32 @@ func TestShellQuote(t *testing.T) {
 			got := shellQuote(tt.value)
 			if got != tt.want {
 				t.Errorf("shellQuote(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMaskValue(t *testing.T) {
+	tests := []struct {
+		name          string
+		githubActions string
+		value         string
+		want          string
+	}{
+		{name: "in_github_actions", githubActions: "true", value: "secret", want: "::add-mask::secret\n"},
+		{name: "in_github_actions_multi_line", githubActions: "true", value: "a\n\nb", want: "::add-mask::a\n::add-mask::b\n"},
+		{name: "outside_github_actions", githubActions: "", value: "secret", want: ""},
+		{name: "github_actions_false", githubActions: "false", value: "secret", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GITHUB_ACTIONS", tt.githubActions)
+			got := captureOutput(func() {
+				maskValue(tt.value)
+			})
+			if got != tt.want {
+				t.Errorf("maskValue(%q) with GITHUB_ACTIONS=%q printed %q, want %q", tt.value, tt.githubActions, got, tt.want)
 			}
 		})
 	}
