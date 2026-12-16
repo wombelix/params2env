@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: X.2
+Next step: 1.6
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -833,7 +833,7 @@ Next step: X.2
 | 1.3 | D7, D9 | done | |
 | 1.4 | D3, A9 | done | |
 | 1.5 | D2 | done | ssm_test.go is package aws, so it also imports awstest. |
-| X.2 | X7 | todo | |
+| X.2 | X7 | done | Push to main stays without CI, as decided in F1. Proof on GitHub is part of deferred task 2. |
 | 1.6 | F1, F9 | todo | |
 | 2.1 | A1 | todo | |
 | 2.2 | A2, A3 | todo | |
