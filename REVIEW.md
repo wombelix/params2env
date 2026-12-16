@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 1.6
+Next step: 2.1
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -834,7 +834,7 @@ Next step: 1.6
 | 1.4 | D3, A9 | done | |
 | 1.5 | D2 | done | ssm_test.go is package aws, so it also imports awstest. |
 | X.2 | X7 | done | Push to main stays without CI, as decided in F1. Proof on GitHub is part of deferred task 2. |
-| 1.6 | F1, F9 | todo | |
+| 1.6 | F1, F9 | done | New workflow uses v7 actions with SHA pins (F5). Until 4.1, govulncheck switches to go1.26 and scans that standard library, not the go.mod version. Proof on GitHub is part of deferred task 2. |
 | 2.1 | A1 | todo | |
 | 2.2 | A2, A3 | todo | |
 | 2.3 | A4 | todo | |
