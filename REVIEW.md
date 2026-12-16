@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 6.1
+Next step: 6.2
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -859,7 +859,7 @@ Next step: 6.1
 | 5.3 | C5, C9, C10 | done | `runCreate` calls `getReplicaKMSKeyID` before the first write and passes the result to `createInReplicaRegion`. The replica ARN keeps its partition. A flat name must match `^[a-zA-Z0-9_.-]+$`, a name with `/` must start with `/`. `TestRunModify` used `invalid-path`, now a valid flat name, and uses `invalid/path`. The lint hook changed one new `fmt.Errorf` to `errors.New` (perfsprint). Not verified: that SSM accepts an alias ARN as `KeyId`, the SSM docs do not list the formats. |
 | 5.4 | C4 | done | The wrap is in `runCreate`, `runModify` and `runDelete`. The inner error, including the KMS hint, stays at the end. |
 | 5.5 | C6 | done | `main.go` builds the context with `signal.NotifyContext` (SIGINT, SIGTERM) and a 5 minute timeout for the whole run. `cmd.Execute(ctx)` calls `rootCmd.ExecuteContext`, commands use `cmd.Context()`. Batch read keeps one client per Region, so a role is assumed once per Region. `getParameterValue` now takes the client. Checked with the binary: SIGINT stops a hung GetParameter call at once. The lint hook reported 6 old issues on changed lines (noinlineerr, revive), fixed here. |
-| 6.1 | F2, F5 | todo | |
+| 6.1 | F2, F5 | done | Set up Go runs after the tag checkout, so a manual dispatch tests and builds with the tagged `go.mod`. goreleaser is pinned to v2.20.6, not named in the F2 fix. Proof on GitHub is part of deferred task 2. |
 | 6.2 | F3, F7 | todo | |
 | 6.3 | F4, F10 | todo | |
 | 6.4 | F6 | todo | |
