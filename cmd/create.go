@@ -31,6 +31,7 @@ var (
 
 var createCmd = &cobra.Command{
 	Use:   "create",
+	Args:  cobra.NoArgs,
 	Short: "Create a new parameter in SSM Parameter Store",
 	Long: `Create a new parameter in SSM Parameter Store.
 

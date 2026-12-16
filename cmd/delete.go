@@ -24,6 +24,7 @@ var (
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete",
+	Args:  cobra.NoArgs,
 	Short: "Delete a parameter from SSM Parameter Store",
 	Long: `Delete a parameter from SSM Parameter Store.
 

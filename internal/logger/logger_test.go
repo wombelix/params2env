@@ -18,25 +18,38 @@ func TestInitLogger(t *testing.T) {
 		name      string
 		level     string
 		wantLevel slog.Level
+		wantErr   bool
 	}{
-		{"debug level", "debug", slog.LevelDebug},
-		{"info level", "info", slog.LevelInfo},
-		{"warn level", "warn", slog.LevelWarn},
-		{"error level", "error", slog.LevelError},
-		{"invalid level defaults to info", "invalid", slog.LevelInfo},
-		{"empty level defaults to info", "", slog.LevelInfo},
-		{"case insensitive level", "DEBUG", slog.LevelDebug},
+		{"debug level", "debug", slog.LevelDebug, false},
+		{"info level", "info", slog.LevelInfo, false},
+		{"warn level", "warn", slog.LevelWarn, false},
+		{"error level", "error", slog.LevelError, false},
+		{"invalid level", "invalid", slog.LevelInfo, true},
+		{"empty level", "", slog.LevelInfo, true},
+		{"case insensitive level", "DEBUG", slog.LevelDebug, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testLoggerLevel(t, tt.level, tt.wantLevel)
+			testLoggerLevel(t, tt.level, tt.wantLevel, tt.wantErr)
 		})
 	}
 }
 
-func testLoggerLevel(t *testing.T, level string, wantLevel slog.Level) {
-	logger := InitLogger(level)
+func testLoggerLevel(t *testing.T, level string, wantLevel slog.Level, wantErr bool) {
+	t.Helper()
+
+	logger, err := InitLogger(level)
+	if wantErr {
+		if err == nil {
+			t.Errorf("InitLogger(%q) error = nil, want error", level)
+		}
+		return
+	}
+	if err != nil {
+		t.Errorf("InitLogger(%q) unexpected error: %v", level, err)
+		return
+	}
 	if logger == nil {
 		t.Error("InitLogger() returned nil")
 		return
@@ -64,7 +77,10 @@ func TestInitLoggerWritesToStderr(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr := captureStdoutAndStderr(t, func() {
-				InitLogger("info")
+				_, err := InitLogger("info")
+				if err != nil {
+					t.Errorf("InitLogger() unexpected error: %v", err)
+				}
 				slog.Info(tt.message)
 			})
 

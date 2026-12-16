@@ -28,6 +28,7 @@ var (
 
 var modifyCmd = &cobra.Command{
 	Use:   "modify",
+	Args:  cobra.NoArgs,
 	Short: "Modify an existing parameter in SSM Parameter Store",
 	Long: `Modify an existing parameter in SSM Parameter Store.
 

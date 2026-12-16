@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -208,6 +209,55 @@ func TestRegisterRootFlags(t *testing.T) {
 			}
 			if flag.DefValue != tt.want {
 				t.Errorf("flag --%s default = %q, want %q", tt.name, flag.DefValue, tt.want)
+			}
+		})
+	}
+}
+
+func TestCommandsRejectArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  *cobra.Command
+	}{
+		{name: "read", cmd: readCmd},
+		{name: "create", cmd: createCmd},
+		{name: "modify", cmd: modifyCmd},
+		{name: "delete", cmd: deleteCmd},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.cmd.ValidateArgs([]string{"false"})
+			if err == nil {
+				t.Errorf("%s accepted a positional argument, want error", tt.name)
+			}
+		})
+	}
+}
+
+func TestRootPersistentPreRunE(t *testing.T) {
+	tests := []struct {
+		name     string
+		logLevel string
+		wantErr  bool
+	}{
+		{name: "valid level", logLevel: "debug", wantErr: false},
+		{name: "unknown level", logLevel: "bogus", wantErr: true},
+	}
+
+	origLogLevel := logLevel
+	origDefault := slog.Default()
+	t.Cleanup(func() {
+		logLevel = origLogLevel
+		slog.SetDefault(origDefault)
+	})
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logLevel = tt.logLevel
+			err := rootCmd.PersistentPreRunE(rootCmd, nil)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("PersistentPreRunE() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}

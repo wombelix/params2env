@@ -44,6 +44,7 @@ type paramOutput struct {
 
 var readCmd = &cobra.Command{
 	Use:   "read",
+	Args:  cobra.NoArgs,
 	Short: "Read a parameter from SSM Parameter Store",
 	Long: `Read a parameter from SSM Parameter Store.
 

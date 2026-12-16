@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.8
+Next step: 3.9
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -850,7 +850,7 @@ Next step: 3.8
 | 3.5 | B5 | done | New `validate*Values` per command, called in `run*` after the merge. They replace the Region, replica, role and KMS checks in `PreRunE`. Read also checks each `params[].region`. `TestRunReadWithConfig` used an invalid config role and was fixed. The lint hook then reported 9 old issues in `cmd/common_test.go`, because the file is new since 1.5. Fixed here: `setupTest` uses `t.TempDir` and `t.Setenv`. |
 | 3.6 | C8, B8 | done | New `cmd/common.go` with `resolveRegion` and `readFromStdin`. The prompt in `create` for a String value also uses `readFromStdin`, so its error text is now "failed to read from stdin". Batch status line fixed: `paramOutput` holds the path and the resolved Region, and `writeOutput` lost its `params` argument. |
 | 3.7 | G8, B6 | done | New `TestLoadFile`. An empty config file stays valid: `Decode` returns `io.EOF` for it, and `loadFile` accepts that. |
-| 3.8 | B7, B9 | todo | |
+| 3.8 | B7, B9 | done | `InitLogger` now returns an error, and `--loglevel ""` fails as well. Cobra reports a stray argument as `unknown command "x" for "params2env read"`. The lint hook reported 2 old issues in `internal/logger`, because the files changed. Fixed here: doc comment on `InitLogger`, `t.Helper` in `testLoggerLevel`. |
 | 3.9 | B10 | todo | |
 | 3.10 | A8 | todo | |
 | 4.2 | E2, E3 | todo | |

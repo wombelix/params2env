@@ -43,8 +43,8 @@ func init() {
 	registerRootFlags()
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		logger.InitLogger(logLevel)
-		return nil
+		_, err := logger.InitLogger(logLevel)
+		return err
 	}
 
 	rootCmd.AddCommand(readCmd)
