@@ -832,7 +832,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 7.4c
+Next step: 7.4d
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -879,7 +879,7 @@ Next step: 7.4c
 | 7.3 | D8 revive, perfsprint | done | 107 issues, as listed. Unused parameters became `_` in cobra and mock signatures. Our own functions lost them: `cfg` in `writeOutput` and `writeGithubEnvOutput`, `t` in `setupReadFlags` and `setupDeleteFlags`. golangci-lint shows one issue per line, so 93 more unused-parameter hits turned up on the same lines and were fixed too. Doc comments added for all exported names in `internal`. Full lint now reports 31 issues, all for 7.4. The pre-commit hook `golangci-lint-full` fails on 2 old gocognit issues in changed files: `TestRunReadWithConfig` and `TestSecureFilePermissions`. Left for 7.4. |
 | 7.4a | D8 gocritic | done | Split 7.4 into 7.4a to 7.4e, one linter group each. `main` now calls `os.Exit(run())`, so the deferred `stop` and `cancel` run first. No unit test for `main`, checked by running the binary (approved). |
 | 7.4b | D8 govet, gocognit `runCreate` | done | Value input moved to `resolveCreateValue`. Shadowed `err` in create and modify now assigns to the outer `err`, also in the replica blocks. No new test, existing tests cover each branch (approved). Fixing gocognit made a hidden revive unused-parameter issue on the same line visible: `args` in `runCreate` became `_`. Full lint now reports 27 issues. |
-| 7.4c | D8 modernize | todo | |
+| 7.4c | D8 modernize | done | `errors.As` became `errors.AsType` (approved), `strings.Split` became `SplitSeq`, test helpers `strPtr` and `boolPtr` became `new(x)`. The `AccessDeniedException` mapping in `internal/aws` had no test. Pinning tests added in the new file `ssm_access_test.go`, because `ssm_test.go` is above 300 lines. Full lint now reports 10 issues. |
 | 7.4d | D8 nestif `config.go` | todo | |
 | 7.4e | D8 gocognit, nestif in tests | todo | |
 | 8.1 | G1, G2, G3 | todo | |

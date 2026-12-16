@@ -94,12 +94,12 @@ func (c *Client) getParameter(ctx context.Context, name string, withDecryption b
 
 	output, err := c.SSMClient.GetParameter(ctx, input)
 	if err != nil {
-		var pnf *ssmtypes.ParameterNotFound
-		if errors.As(err, &pnf) {
+		_, isNotFound := errors.AsType[*ssmtypes.ParameterNotFound](err)
+		if isNotFound {
 			return "", fmt.Errorf("%w: %s", ErrNotFound, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return "", fmt.Errorf("%w to get parameter %s", ErrNoAccess, name)
 			}
@@ -144,12 +144,12 @@ func (c *Client) CreateParameter(ctx context.Context, name, value, description s
 
 	output, err := c.SSMClient.PutParameter(ctx, input)
 	if err != nil {
-		var pae *ssmtypes.ParameterAlreadyExists
-		if errors.As(err, &pae) {
+		_, isExists := errors.AsType[*ssmtypes.ParameterAlreadyExists](err)
+		if isExists {
 			return fmt.Errorf("%w: %s", ErrParameterExists, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to create parameter %s", ErrNoAccess, name)
 			}
@@ -190,8 +190,8 @@ func (c *Client) ModifyParameter(ctx context.Context, name, value, description s
 
 	output, err := c.SSMClient.PutParameter(ctx, input)
 	if err != nil {
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to modify parameter %s", ErrNoAccess, name)
 			}
@@ -217,12 +217,12 @@ func (c *Client) DeleteParameter(ctx context.Context, name string) error {
 
 	_, err := c.SSMClient.DeleteParameter(ctx, input)
 	if err != nil {
-		var pnf *ssmtypes.ParameterNotFound
-		if errors.As(err, &pnf) {
+		_, isNotFound := errors.AsType[*ssmtypes.ParameterNotFound](err)
+		if isNotFound {
 			return fmt.Errorf("%w: %s", ErrNotFound, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to delete parameter %s", ErrNoAccess, name)
 			}

@@ -226,7 +226,7 @@ func maskValue(value string) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		return
 	}
-	for _, line := range strings.Split(value, "\n") {
+	for line := range strings.SplitSeq(value, "\n") {
 		if line != "" {
 			fmt.Printf("::add-mask::%s\n", line)
 		}

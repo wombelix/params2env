@@ -83,7 +83,7 @@ params:
 				Region:    "us-west-2",                   // From local config
 				Replica:   "eu-west-1",                   // From home config
 				File:      "~/.secrets",                  // From home config
-				Upper:     boolPtr(true),                 // From home config
+				Upper:     new(true),                     // From home config
 				EnvPrefix: "LOCAL_",                      // From local config
 				Role:      "arn:aws:iam::123:role/local", // From local config
 				KMS:       "alias/local-key",             // From local config
@@ -216,7 +216,7 @@ func TestMergeConfig(t *testing.T) {
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -229,7 +229,7 @@ func TestMergeConfig(t *testing.T) {
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
 				File:      "./local.env",
-				Upper:     boolPtr(true),
+				Upper:     new(true),
 				EnvPrefix: "LOCAL_",
 				Role:      "arn:aws:iam::123:role/local",
 				KMS:       "alias/local-key",
@@ -242,7 +242,7 @@ func TestMergeConfig(t *testing.T) {
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
 				File:      "./local.env",
-				Upper:     boolPtr(true),
+				Upper:     new(true),
 				EnvPrefix: "LOCAL_",
 				Role:      "arn:aws:iam::123:role/local",
 				KMS:       "alias/local-key",
@@ -258,7 +258,7 @@ func TestMergeConfig(t *testing.T) {
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -272,7 +272,7 @@ func TestMergeConfig(t *testing.T) {
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -491,8 +491,4 @@ func TestLoadConfigLocalWarning(t *testing.T) {
 			}
 		})
 	}
-}
-
-func boolPtr(b bool) *bool {
-	return &b
 }

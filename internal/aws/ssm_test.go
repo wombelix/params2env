@@ -147,7 +147,7 @@ func TestCreateParameter(t *testing.T) {
 			value:       "secret-value",
 			description: "test secret",
 			paramType:   ParameterTypeSecureString,
-			kmsKeyID:    strPtr("test-key"),
+			kmsKeyID:    new("test-key"),
 			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
@@ -467,10 +467,6 @@ func TestDeleteParameter(t *testing.T) {
 
 func stringContains(s, substr string) bool {
 	return strings.Contains(s, substr)
-}
-
-func strPtr(s string) *string {
-	return &s
 }
 
 func TestStringContains(t *testing.T) {
