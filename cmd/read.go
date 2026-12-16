@@ -71,15 +71,6 @@ Examples:
 }
 
 func validateReadFlags(cmd *cobra.Command, args []string) error {
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		return fmt.Errorf("failed to load configuration: %w", err)
-	}
-
-	if readPath == "" && (cfg == nil || len(cfg.Params) == 0) {
-		return fmt.Errorf("required flag \"path\" not set")
-	}
-
 	if readPath != "" {
 		if err := validation.ValidateParameterPath(readPath); err != nil {
 			return err
@@ -100,20 +91,6 @@ func validateReadFlags(cmd *cobra.Command, args []string) error {
 
 	readFormatExplicitSet = cmd.Flags().Changed("format")
 
-	effectiveFormat := readFormat
-	if !readFormatExplicitSet && cfg != nil && cfg.Format != "" {
-		effectiveFormat = cfg.Format
-	}
-
-	effectiveFile := readFile
-	if readFile == "" && cfg != nil && cfg.File != "" {
-		effectiveFile = cfg.File
-	}
-
-	if effectiveFormat == "github-env" && effectiveFile == "" && os.Getenv("GITHUB_ENV") == "" {
-		return fmt.Errorf("github-env format requires --file or GITHUB_ENV environment variable")
-	}
-
 	return nil
 }
 
@@ -123,7 +100,18 @@ func runRead(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
 
-	if readPath == "" && cfg != nil && len(cfg.Params) > 0 {
+	// Both read paths use the merged values. Flags win over config.
+	mergeReadConfig(cfg)
+
+	if readPath == "" && (cfg == nil || len(cfg.Params) == 0) {
+		return errors.New("required flag \"path\" not set")
+	}
+
+	if readFormat == "github-env" && readFile == "" && os.Getenv("GITHUB_ENV") == "" {
+		return errors.New("github-env format requires --file or GITHUB_ENV environment variable")
+	}
+
+	if readPath == "" {
 		return handleConfigParameters(cfg)
 	}
 
@@ -131,13 +119,9 @@ func runRead(cmd *cobra.Command, args []string) error {
 }
 
 func handleConfigParameters(cfg *config.Config) error {
-	if !readFormatExplicitSet && cfg.Format != "" {
-		readFormat = cfg.Format
-	}
-
 	var outputs []paramOutput
 	for _, param := range cfg.Params {
-		value, err := getParameterValue(param.Name, param.Region, cfg.Region)
+		value, err := getParameterValue(param.Name, param.Region, readRegion)
 		if err != nil {
 			return err
 		}
@@ -157,8 +141,6 @@ func handleConfigParameters(cfg *config.Config) error {
 }
 
 func handleSingleParameter(cfg *config.Config) error {
-	mergeReadConfig(cfg)
-
 	if err := ensureReadRegionIsSet(); err != nil {
 		return err
 	}
@@ -300,7 +282,7 @@ func writeOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config
 	if readFormat == "github-env" {
 		return writeGithubEnvOutput(outputs, cfg)
 	}
-	return writeEnvOutput(outputs, params, cfg)
+	return writeEnvOutput(outputs, params)
 }
 
 func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
@@ -345,11 +327,7 @@ func githubEnvEntry(name, value, delimiter string) (string, error) {
 	return name + "<<" + delimiter + "\n" + value + delimiter, nil
 }
 
-func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
-	if readFile == "" && cfg != nil {
-		readFile = cfg.File
-	}
-
+func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig) error {
 	// Build output in shell export format
 	var lines []string
 	for _, out := range outputs {
@@ -364,7 +342,11 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 		}
 
 		for _, param := range params {
-			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", param.Name, readRegion)
+			region := param.Region
+			if region == "" {
+				region = readRegion
+			}
+			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", param.Name, region)
 		}
 
 		return overwriteFile(readFile, output)

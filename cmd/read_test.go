@@ -1016,3 +1016,156 @@ func TestReadStatusLinesGoToStderr(t *testing.T) {
 		})
 	}
 }
+
+func TestReadBatchUsesMergedConfig(t *testing.T) {
+	cfgRole := "arn:aws:iam::123456789012:role/cfg"
+	flagRole := "arn:aws:iam::123456789012:role/flag"
+	baseConfig := "region: eu-central-1\nrole: " + cfgRole + "\nparams:\n  - name: /app/a\n"
+	paramRegionConfig := "region: eu-central-1\nrole: " + cfgRole + "\nparams:\n  - name: /app/a\n    region: eu-west-1\n"
+
+	tests := []struct {
+		name       string
+		config     string
+		addFile    bool
+		args       []string
+		wantRegion string
+		wantRole   string
+		wantFile   string
+		wantStderr string
+	}{
+		{
+			name:       "config role is used",
+			config:     baseConfig,
+			wantRegion: "eu-central-1",
+			wantRole:   cfgRole,
+		},
+		{
+			name:       "role flag wins over config",
+			config:     baseConfig,
+			args:       []string{"--role", flagRole},
+			wantRegion: "eu-central-1",
+			wantRole:   flagRole,
+		},
+		{
+			name:       "region flag wins over config",
+			config:     baseConfig,
+			args:       []string{"--region", "us-east-1"},
+			wantRegion: "us-east-1",
+			wantRole:   cfgRole,
+		},
+		{
+			name:       "param region wins over region flag",
+			config:     paramRegionConfig,
+			args:       []string{"--region", "us-east-1"},
+			wantRegion: "eu-west-1",
+			wantRole:   cfgRole,
+		},
+		{
+			name:       "config file is used for github-env",
+			config:     baseConfig + "format: github-env\n",
+			addFile:    true,
+			wantRegion: "eu-central-1",
+			wantRole:   cfgRole,
+			wantFile:   "A=v-/app/a\n",
+		},
+		{
+			name:       "status line shows config region",
+			config:     baseConfig,
+			addFile:    true,
+			wantRegion: "eu-central-1",
+			wantRole:   cfgRole,
+			wantFile:   "export A='v-/app/a'\n",
+			wantStderr: "Reading parameter '/app/a' from region 'eu-central-1'",
+		},
+		{
+			name:       "status line shows param region",
+			config:     paramRegionConfig,
+			addFile:    true,
+			wantRegion: "eu-west-1",
+			wantRole:   cfgRole,
+			wantFile:   "export A='v-/app/a'\n",
+			wantStderr: "Reading parameter '/app/a' from region 'eu-west-1'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("AWS_REGION", "")
+			t.Setenv("GITHUB_ENV", "")
+			t.Setenv("GITHUB_ACTIONS", "")
+
+			outFile := filepath.Join(home, "out.env")
+			config := tt.config
+			if tt.addFile {
+				config += "file: " + outFile + "\n"
+			}
+			writeHomeConfig(t, home, config)
+
+			var gotRegion string
+			var gotRole string
+			mockClient := &awstest.MockSSMClient{
+				GetParamFunc: func(_ context.Context, input *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					value := "v-" + *input.Name
+					return &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value}}, nil
+				},
+			}
+			origNewClient := aws.NewClient
+			defer func() { aws.NewClient = origNewClient }()
+			aws.NewClient = func(_ context.Context, region, role string) (*aws.Client, error) {
+				gotRegion = region
+				gotRole = role
+				return &aws.Client{SSMClient: mockClient}, nil
+			}
+
+			testRoot := &cobra.Command{Use: "params2env"}
+			setupReadFlags(t, testRoot)
+			testRoot.SetArgs(append([]string{"read"}, tt.args...))
+
+			var execErr error
+			stderr := captureStderr(func() {
+				_ = captureOutput(func() {
+					execErr = testRoot.Execute()
+				})
+			})
+			if execErr != nil {
+				t.Fatalf("Execute() failed: %v", execErr)
+			}
+
+			if gotRegion != tt.wantRegion {
+				t.Errorf("region = %q, want %q", gotRegion, tt.wantRegion)
+			}
+			if gotRole != tt.wantRole {
+				t.Errorf("role = %q, want %q", gotRole, tt.wantRole)
+			}
+			if tt.wantFile != "" {
+				assertFileContent(t, outFile, tt.wantFile)
+			}
+			if !strings.Contains(stderr, tt.wantStderr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, tt.wantStderr)
+			}
+		})
+	}
+}
+
+// assertFileContent fails the test if the file at path does not hold want.
+func assertFileContent(t *testing.T, path, want string) {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // G304: path is in the test's temp dir
+	if err != nil {
+		t.Fatalf("Failed to read output file: %v", err)
+	}
+	if string(content) != want {
+		t.Errorf("file content = %q, want %q", string(content), want)
+	}
+}
+
+// writeHomeConfig writes content as the global config in home.
+func writeHomeConfig(t *testing.T, home, content string) {
+	t.Helper()
+	err := os.WriteFile(filepath.Join(home, ".params2env.yaml"), []byte(content), 0600)
+	if err != nil {
+		t.Fatalf("Failed to write config file: %v", err)
+	}
+}

@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.2
+Next step: 3.3
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -844,11 +844,11 @@ Next step: 3.2
 | 2.6 | A7 | done | New `overwriteFile` in `cmd/read.go`. An existing file keeps its mode, no chmod to 0600. README text stays for 8.4. |
 | X.1 | X1 | done | Action now runs `params2env read --format github-env`. Callers: dominik-wombacher-cc, wombacher-cc, wombacher-it, domain-mgmt. All set `format: github-env`, so nothing leaked. Not fixed here: git-repo-mgmt (`opentofu.yml:55`) and k3s-xlii-cc (`ci.yml:62`) run `params2env read` without `--format` and rely on their config. Added to deferred task 4. |
 | 3.1 | D6 | done | Also `registerRootFlags` for the root flags, tested in its own `TestRegisterRootFlags`. Read tests lost the required mark on `--path`, which production never had. No test relied on it. |
-| 3.2 | B1, D5 | todo | |
+| 3.2 | B1, D5 | done | `runRead` loads the config once and calls `mergeReadConfig` before both paths. The path and github-env destination checks moved from `PreRunE` to `runRead`. Region order in batch: param `region`, `--region`, config `region`, `AWS_REGION`. |
 | 3.3 | B2 | todo | |
 | 3.4 | B3, B4 | todo | |
 | 3.5 | B5 | todo | |
-| 3.6 | C8, B8 | todo | |
+| 3.6 | C8, B8 | todo | Also: batch read with only `AWS_REGION` set prints an empty Region in the status line (left open in 3.2). |
 | 3.7 | G8, B6 | todo | |
 | 3.8 | B7, B9 | todo | |
 | 3.9 | B10 | todo | |
