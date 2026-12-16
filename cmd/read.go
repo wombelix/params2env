@@ -262,12 +262,13 @@ func formatEnvName(paramPath, envName string, cfg *config.Config) (string, error
 		// Derived names may contain characters a shell rejects.
 		name = filepath.Base(paramPath)
 		name = strings.NewReplacer("-", "_", ".", "_").Replace(name)
-	}
 
-	if readPrefix != "" {
-		name = readPrefix + "_" + name
-	} else if cfg != nil && cfg.EnvPrefix != "" {
-		name = cfg.EnvPrefix + "_" + name
+		// An explicit name is final, so only derived names get the prefix.
+		if readPrefix != "" {
+			name = readPrefix + "_" + name
+		} else if cfg != nil && cfg.EnvPrefix != "" {
+			name = cfg.EnvPrefix + "_" + name
+		}
 	}
 
 	if readUpper {
@@ -403,7 +404,7 @@ func registerReadFlags() {
 	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
 	readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
 	readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")
-	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var name")
+	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var names derived from the path")
 	readCmd.Flags().StringVar(&readEnvName, "env", "", "Environment variable name")
 	readCmd.Flags().StringVar(&readFormat, "format", "env", "Output format: 'env' or 'github-env'")
 }

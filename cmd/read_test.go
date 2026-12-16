@@ -109,6 +109,11 @@ func TestRunRead(t *testing.T) {
 			wantOutput: "export CUSTOM_NAME='test-value'\n",
 		},
 		{
+			name:       "read_with_env_name_ignores_prefix",
+			args:       []string{"--path", "/test/param", "--region", "us-west-2", "--env", "CUSTOM_NAME", "--env-prefix", "APP"},
+			wantOutput: "export CUSTOM_NAME='test-value'\n",
+		},
+		{
 			name:       "read_with_file",
 			args:       []string{"--path", "/test/param", "--region", "us-west-2", "--file", "test.txt"},
 			wantOutput: "",
@@ -287,7 +292,7 @@ params:
 		{
 			name:       "read_from_config",
 			args:       []string{},
-			wantOutput: "export APP_DB_URL='test-value-/app/db/url'\nexport APP_DB_USER='test-value-/app/db/user'\nexport APP_DB_PASSWORD='test-value-/app/db/password'\n",
+			wantOutput: "export DB_URL='test-value-/app/db/url'\nexport DB_USER='test-value-/app/db/user'\nexport DB_PASSWORD='test-value-/app/db/password'\n",
 			wantErr:    false,
 		},
 		{
@@ -344,7 +349,7 @@ params:
 				if err != nil {
 					t.Errorf("Failed to read output file: %v", err)
 				} else {
-					expectedOutput := "export APP_DB_URL='test-value-/app/db/url'\nexport APP_DB_USER='test-value-/app/db/user'\nexport APP_DB_PASSWORD='test-value-/app/db/password'\n"
+					expectedOutput := "export DB_URL='test-value-/app/db/url'\nexport DB_USER='test-value-/app/db/user'\nexport DB_PASSWORD='test-value-/app/db/password'\n"
 					if string(content) != expectedOutput {
 						t.Errorf("File content = %q, want %q", string(content), expectedOutput)
 					}
@@ -983,6 +988,8 @@ func TestFormatEnvName(t *testing.T) {
 		{name: "flag_prefix_valid", paramPath: "/app/db-password", prefix: "MYAPP", upper: true, want: "MYAPP_DB_PASSWORD"},
 		{name: "flag_prefix_invalid", paramPath: "/app/x", prefix: "MY-APP", wantErr: true},
 		{name: "config_prefix_invalid", paramPath: "/app/x", cfg: &config.Config{EnvPrefix: "A=B"}, wantErr: true},
+		{name: "explicit_ignores_flag_prefix", paramPath: "/app/x", envName: "LEGACY_KEY", prefix: "APP", want: "LEGACY_KEY"},
+		{name: "explicit_ignores_config_prefix", paramPath: "/app/x", envName: "LEGACY_KEY", cfg: &config.Config{EnvPrefix: "APP"}, want: "LEGACY_KEY"},
 	}
 
 	origPrefix := readPrefix
