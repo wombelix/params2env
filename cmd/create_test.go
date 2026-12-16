@@ -132,11 +132,13 @@ func TestRunCreate(t *testing.T) {
 					t.Fatalf("Failed to create pipe: %v", err)
 				}
 				if tt.stdinValue != "" {
-					if _, err := w.WriteString(tt.stdinValue + "\n"); err != nil {
+					_, err = w.WriteString(tt.stdinValue + "\n")
+					if err != nil {
 						t.Fatalf("Failed to write to pipe: %v", err)
 					}
 				}
-				if err := w.Close(); err != nil {
+				err = w.Close()
+				if err != nil {
 					t.Fatalf("Failed to close pipe: %v", err)
 				}
 				os.Stdin = r

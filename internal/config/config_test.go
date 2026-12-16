@@ -188,7 +188,8 @@ func TestLoadConfigFilePermissionError(t *testing.T) {
 
 	// Create config file with no read permissions
 	configPath := filepath.Join(tmpDir, ".params2env.yaml")
-	if err := os.WriteFile(configPath, []byte("region: us-west-2"), 0000); err != nil {
+	err := os.WriteFile(configPath, []byte("region: us-west-2"), 0000)
+	if err != nil {
 		t.Fatalf("Failed to write config: %v", err)
 	}
 

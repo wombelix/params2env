@@ -170,8 +170,9 @@ func TestRunRead(t *testing.T) {
 			os.Stdout = oldStdout
 
 			var buf bytes.Buffer
-			if _, err := io.Copy(&buf, r); err != nil {
-				t.Fatalf("Failed to read captured output: %v", err)
+			_, copyErr := io.Copy(&buf, r)
+			if copyErr != nil {
+				t.Fatalf("Failed to read captured output: %v", copyErr)
 			}
 
 			if (err != nil) != tt.wantErr {

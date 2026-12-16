@@ -77,7 +77,8 @@ Examples:
 
 func validateReadFlags(cmd *cobra.Command, args []string) error {
 	if readPath != "" {
-		if err := validation.ValidateParameterPath(readPath); err != nil {
+		err := validation.ValidateParameterPath(readPath)
+		if err != nil {
 			return err
 		}
 	}
@@ -361,7 +362,8 @@ func writeEnvOutput(outputs []paramOutput) error {
 
 	if readFile != "" {
 		dir := filepath.Dir(readFile)
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		err := os.MkdirAll(dir, 0700)
+		if err != nil {
 			return fmt.Errorf("failed to create directory %s: %w", dir, err)
 		}
 

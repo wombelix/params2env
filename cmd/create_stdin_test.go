@@ -106,10 +106,12 @@ func TestReadValueInteractive(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Failed to create pipe: %v", err)
 			}
-			if _, err := w.WriteString(tt.input); err != nil {
+			_, err = w.WriteString(tt.input)
+			if err != nil {
 				t.Fatalf("Failed to write to pipe: %v", err)
 			}
-			if err := w.Close(); err != nil {
+			err = w.Close()
+			if err != nil {
 				t.Fatalf("Failed to close pipe: %v", err)
 			}
 

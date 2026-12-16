@@ -55,7 +55,8 @@ func validateModifyFlags(cmd *cobra.Command, args []string) error {
 	if modifyPath == "" {
 		return fmt.Errorf("required flag \"path\" not set")
 	}
-	if err := validation.ValidateParameterPath(modifyPath); err != nil {
+	err := validation.ValidateParameterPath(modifyPath)
+	if err != nil {
 		return err
 	}
 
@@ -100,7 +101,8 @@ func runModify(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validation.ValidateRegions(modifyRegion, modifyReplica); err != nil {
+	err = validation.ValidateRegions(modifyRegion, modifyReplica)
+	if err != nil {
 		return err
 	}
 
@@ -171,7 +173,8 @@ func modifyInPrimaryRegion(ctx context.Context) error {
 		return fmt.Errorf("failed to create AWS client: %w", err)
 	}
 
-	if err := client.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc); err != nil {
+	err = client.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in region '%s'", modifyPath, modifyRegion)
 		}
@@ -188,7 +191,8 @@ func modifyInReplicaRegion(ctx context.Context) error {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
 	}
 
-	if err := replicaClient.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc); err != nil {
+	err = replicaClient.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in replica region '%s'", modifyPath, modifyReplica)
 		}
@@ -211,7 +215,8 @@ func registerModifyFlags() {
 	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	modifyCmd.Flags().StringVar(&modifyRole, "role", "", "AWS role ARN to assume (optional)")
 	modifyCmd.Flags().StringVar(&modifyReplica, "replica", "", "Region to replicate the parameter to")
-	if err := modifyCmd.MarkFlagRequired("path"); err != nil {
+	err := modifyCmd.MarkFlagRequired("path")
+	if err != nil {
 		panic(err)
 	}
 }

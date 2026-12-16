@@ -61,7 +61,8 @@ func validateCreateFlags(cmd *cobra.Command, args []string) error {
 	if createPath == "" {
 		return fmt.Errorf("required flag \"path\" not set")
 	}
-	if err := validation.ValidateParameterPath(createPath); err != nil {
+	err := validation.ValidateParameterPath(createPath)
+	if err != nil {
 		return err
 	}
 
@@ -106,7 +107,8 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validateParameterType(); err != nil {
+	err = validateParameterType()
+	if err != nil {
 		return err
 	}
 
@@ -115,11 +117,13 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validation.ValidateRegions(createRegion, createReplica); err != nil {
+	err = validation.ValidateRegions(createRegion, createReplica)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateSecureStringRequirements(createType, createKMS); err != nil {
+	err = validation.ValidateSecureStringRequirements(createType, createKMS)
+	if err != nil {
 		return err
 	}
 
@@ -222,7 +226,8 @@ func createInPrimaryRegion(ctx context.Context) error {
 		kmsKeyID = &createKMS
 	}
 
-	if err := client.CreateParameter(ctx, createPath, createValue, createDesc, createType, kmsKeyID, createOverwrite); err != nil {
+	err = client.CreateParameter(ctx, createPath, createValue, createDesc, createType, kmsKeyID, createOverwrite)
+	if err != nil {
 		return fmt.Errorf("failed to create parameter: %w", err)
 	}
 
@@ -237,7 +242,8 @@ func createInReplicaRegion(ctx context.Context, replicaKMSKeyID *string) error {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
 	}
 
-	if err := replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite); err != nil {
+	err = replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite)
+	if err != nil {
 		var apiErr smithy.APIError
 		isAPIError := errors.As(err, &apiErr)
 		if replicaKMSKeyID != nil && isAPIError && apiErr.ErrorCode() == "InvalidKeyId" {

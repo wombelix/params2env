@@ -60,10 +60,12 @@ func LoadConfig() (*Config, error) {
 	if err == nil {
 		homeConfig := filepath.Join(home, ".params2env.yaml")
 		if fileExists(homeConfig) {
-			if err := loadFile(homeConfig, &cfg); err != nil {
+			err = loadFile(homeConfig, &cfg)
+			if err != nil {
 				return nil, fmt.Errorf("failed to load global config %s: %w", homeConfig, err)
 			}
-			if err := cfg.Validate(); err != nil {
+			err = cfg.Validate()
+			if err != nil {
 				return nil, fmt.Errorf("invalid global config %s: %w", homeConfig, err)
 			}
 		}
@@ -72,10 +74,12 @@ func LoadConfig() (*Config, error) {
 	cwdConfig := ".params2env.yaml"
 	if fileExists(cwdConfig) {
 		localCfg := Config{}
-		if err := loadFile(cwdConfig, &localCfg); err != nil {
+		err = loadFile(cwdConfig, &localCfg)
+		if err != nil {
 			return nil, fmt.Errorf("failed to load local config %s: %w", cwdConfig, err)
 		}
-		if err := localCfg.Validate(); err != nil {
+		err = localCfg.Validate()
+		if err != nil {
 			return nil, fmt.Errorf("invalid local config %s: %w", cwdConfig, err)
 		}
 		warning := localConfigWarning(cwdConfig, &localCfg)
