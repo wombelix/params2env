@@ -64,19 +64,28 @@ func validateCreateFlags(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validation.ValidateRegion(createRegion); err != nil {
+	return nil
+}
+
+// validateCreateValues checks the values from flags and config after the merge.
+func validateCreateValues() error {
+	err := validation.ValidateRegion(createRegion)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegion(createReplica); err != nil {
+	err = validation.ValidateRegion(createReplica)
+	if err != nil {
 		return fmt.Errorf("invalid replica region: %w", err)
 	}
 
-	if err := validation.ValidateRoleARN(createRole); err != nil {
+	err = validation.ValidateRoleARN(createRole)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateKMSKey(createKMS); err != nil {
+	err = validation.ValidateKMSKey(createKMS)
+	if err != nil {
 		return err
 	}
 
@@ -90,6 +99,11 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 
 	mergeCreateConfig(cfg)
+
+	err = validateCreateValues()
+	if err != nil {
+		return err
+	}
 
 	if err := validateParameterType(); err != nil {
 		return err

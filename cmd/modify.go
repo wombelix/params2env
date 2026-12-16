@@ -61,15 +61,23 @@ func validateModifyFlags(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validation.ValidateRegion(modifyRegion); err != nil {
+	return nil
+}
+
+// validateModifyValues checks the values from flags and config after the merge.
+func validateModifyValues() error {
+	err := validation.ValidateRegion(modifyRegion)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegion(modifyReplica); err != nil {
+	err = validation.ValidateRegion(modifyReplica)
+	if err != nil {
 		return fmt.Errorf("invalid replica region: %w", err)
 	}
 
-	if err := validation.ValidateRoleARN(modifyRole); err != nil {
+	err = validation.ValidateRoleARN(modifyRole)
+	if err != nil {
 		return err
 	}
 
@@ -83,6 +91,11 @@ func runModify(cmd *cobra.Command, args []string) error {
 	}
 
 	mergeModifyConfig(cfg)
+
+	err = validateModifyValues()
+	if err != nil {
+		return err
+	}
 
 	if err := ensureModifyRegionIsSet(); err != nil {
 		return err

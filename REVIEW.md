@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 3.5
+Next step: 3.6
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -847,7 +847,7 @@ Next step: 3.5
 | 3.2 | B1, D5 | done | `runRead` loads the config once and calls `mergeReadConfig` before both paths. The path and github-env destination checks moved from `PreRunE` to `runRead`. Region order in batch: param `region`, `--region`, config `region`, `AWS_REGION`. |
 | 3.3 | B2 | done | New `readUpperExplicitSet`, set in `PreRunE` like `readFormatExplicitSet`. |
 | 3.4 | B3, B4 | done | `TestRunReadWithConfig` expected the prefix on explicit names and was updated. Upper still applies to explicit names. Until B6 (3.7) the removed `prefix` and `output` keys are ignored. README stays for 8.4. |
-| 3.5 | B5 | todo | |
+| 3.5 | B5 | done | New `validate*Values` per command, called in `run*` after the merge. They replace the Region, replica, role and KMS checks in `PreRunE`. Read also checks each `params[].region`. `TestRunReadWithConfig` used an invalid config role and was fixed. The lint hook then reported 9 old issues in `cmd/common_test.go`, because the file is new since 1.5. Fixed here: `setupTest` uses `t.TempDir` and `t.Setenv`. |
 | 3.6 | C8, B8 | todo | Also: batch read with only `AWS_REGION` set prints an empty Region in the status line (left open in 3.2). |
 | 3.7 | G8, B6 | todo | |
 | 3.8 | B7, B9 | todo | |

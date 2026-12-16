@@ -267,7 +267,7 @@ func TestRunReadWithConfig(t *testing.T) {
 
 	configContent := []byte(`
 region: eu-central-1
-role: arn:aws:iam::123:role/test
+role: arn:aws:iam::123456789012:role/test
 env_prefix: APP
 upper: true
 params:

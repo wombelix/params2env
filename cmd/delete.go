@@ -52,15 +52,23 @@ func validateDeleteFlags(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := validation.ValidateRegion(deleteRegion); err != nil {
+	return nil
+}
+
+// validateDeleteValues checks the values from flags and config after the merge.
+func validateDeleteValues() error {
+	err := validation.ValidateRegion(deleteRegion)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegion(deleteReplica); err != nil {
+	err = validation.ValidateRegion(deleteReplica)
+	if err != nil {
 		return fmt.Errorf("invalid replica region: %w", err)
 	}
 
-	if err := validation.ValidateRoleARN(deleteRole); err != nil {
+	err = validation.ValidateRoleARN(deleteRole)
+	if err != nil {
 		return err
 	}
 
@@ -74,6 +82,11 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	}
 
 	mergeDeleteConfig(cfg)
+
+	err = validateDeleteValues()
+	if err != nil {
+		return err
+	}
 
 	if err := ensureDeleteRegionIsSet(); err != nil {
 		return err

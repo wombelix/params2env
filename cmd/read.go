@@ -78,14 +78,6 @@ func validateReadFlags(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if err := validation.ValidateRegion(readRegion); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRoleARN(readRole); err != nil {
-		return err
-	}
-
 	if readFormat != "env" && readFormat != "github-env" {
 		return fmt.Errorf("invalid format %q (must be 'env' or 'github-env')", readFormat)
 	}
@@ -105,6 +97,11 @@ func runRead(cmd *cobra.Command, args []string) error {
 	// Both read paths use the merged values. Flags win over config.
 	mergeReadConfig(cfg)
 
+	err = validateReadValues(cfg)
+	if err != nil {
+		return err
+	}
+
 	if readPath == "" && (cfg == nil || len(cfg.Params) == 0) {
 		return errors.New("required flag \"path\" not set")
 	}
@@ -118,6 +115,30 @@ func runRead(cmd *cobra.Command, args []string) error {
 	}
 
 	return handleSingleParameter(cfg)
+}
+
+// validateReadValues checks the values from flags and config after the merge.
+func validateReadValues(cfg *config.Config) error {
+	err := validation.ValidateRegion(readRegion)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateRoleARN(readRole)
+	if err != nil {
+		return err
+	}
+
+	if cfg == nil {
+		return nil
+	}
+	for _, param := range cfg.Params {
+		err = validation.ValidateRegion(param.Region)
+		if err != nil {
+			return fmt.Errorf("parameter %s: %w", param.Name, err)
+		}
+	}
+	return nil
 }
 
 func handleConfigParameters(cfg *config.Config) error {
