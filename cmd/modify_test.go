@@ -91,14 +91,14 @@ func TestRunModify(t *testing.T) {
 
 			existingValue := "existing-value"
 			mockClient := &awstest.MockSSMClient{
-				GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+				GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 					return &ssm.GetParameterOutput{
 						Parameter: &ssmtypes.Parameter{
 							Value: &existingValue,
 						},
 					}, nil
 				},
-				PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 					return &ssm.PutParameterOutput{}, nil
 				},
 			}

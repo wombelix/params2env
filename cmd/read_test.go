@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -74,8 +73,8 @@ func TestRunRead(t *testing.T) {
 			args:    []string{"--path", "/test/param", "--region", "invalid-region"},
 			wantErr: true,
 			setupFunc: func() {
-				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-					return nil, fmt.Errorf("invalid region")
+				aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
+					return nil, errors.New("invalid region")
 				}
 			},
 		},
@@ -83,12 +82,12 @@ func TestRunRead(t *testing.T) {
 			name:      "parameter_not_found",
 			args:      []string{"--path", "/test/param"},
 			wantErr:   true,
-			mockError: fmt.Errorf("ParameterNotFound"),
+			mockError: errors.New("ParameterNotFound"),
 			setupFunc: func() {
-				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+				aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 					return &aws.Client{SSMClient: &awstest.MockSSMClient{
-						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
-							return nil, fmt.Errorf("ParameterNotFound")
+						GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+							return nil, errors.New("ParameterNotFound")
 						},
 					}}, nil
 				}
@@ -99,9 +98,9 @@ func TestRunRead(t *testing.T) {
 			args:    []string{"--path", "/test/param"},
 			wantErr: true,
 			setupFunc: func() {
-				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+				aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 					return &aws.Client{SSMClient: &awstest.MockSSMClient{
-						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+						GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 							return nil, aws.ErrNoAccess
 						},
 					}}, nil
@@ -113,9 +112,9 @@ func TestRunRead(t *testing.T) {
 			args:    []string{"--path", "/test/param"},
 			wantErr: true,
 			setupFunc: func() {
-				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+				aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 					return &aws.Client{SSMClient: &awstest.MockSSMClient{
-						GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+						GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 							return nil, &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded"}
 						},
 					}}, nil
@@ -128,7 +127,7 @@ func TestRunRead(t *testing.T) {
 			wantErr: true,
 			setupFunc: func() {
 				mockClient := &awstest.MockSSMClient{
-					GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+					GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 						value := "test-value"
 						return &ssm.GetParameterOutput{
 							Parameter: &types.Parameter{
@@ -137,7 +136,7 @@ func TestRunRead(t *testing.T) {
 						}, nil
 					},
 				}
-				aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+				aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 					return &aws.Client{SSMClient: mockClient}, nil
 				}
 			},
@@ -153,7 +152,7 @@ func TestRunRead(t *testing.T) {
 				}()
 			}
 			testRoot := &cobra.Command{Use: "params2env"}
-			setupReadFlags(t, testRoot)
+			setupReadFlags(testRoot)
 
 			oldStdout := os.Stdout
 			r, w, _ := os.Pipe()
@@ -237,7 +236,7 @@ func TestErrorMessageFormatting(t *testing.T) {
 			name:           "generic_error_with_context",
 			paramName:      "/my/param",
 			region:         "ap-southeast-1",
-			mockError:      fmt.Errorf("network timeout"),
+			mockError:      errors.New("network timeout"),
 			expectedFormat: "failed to get parameter '/my/param' from region 'ap-southeast-1'",
 		},
 	}

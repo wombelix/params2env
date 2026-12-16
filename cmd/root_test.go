@@ -25,7 +25,7 @@ func setupExecuteTest(t *testing.T) func() {
 
 	// Replace AWS client globally
 	mockClient := &awstest.MockSSMClient{
-		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+		GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value"
 			return &ssm.GetParameterOutput{
 				Parameter: &types.Parameter{Value: &value},
@@ -33,7 +33,7 @@ func setupExecuteTest(t *testing.T) func() {
 		},
 	}
 	origNewClient := aws.NewClient
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+	aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 		return &aws.Client{SSMClient: mockClient}, nil
 	}
 

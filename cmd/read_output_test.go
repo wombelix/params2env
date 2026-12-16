@@ -44,7 +44,7 @@ func TestSecureFilePermissions(t *testing.T) {
 			readFile = tt.filePath
 			defer func() { readFile = origReadFile }()
 
-			err := writeOutput(outputs, nil)
+			err := writeOutput(outputs)
 			if err != nil {
 				t.Fatalf("writeOutput failed: %v", err)
 			}
@@ -90,7 +90,7 @@ func TestReadFormatValidation(t *testing.T) {
 	defer rts.cleanup()
 
 	testRoot := &cobra.Command{Use: "params2env"}
-	setupReadFlags(t, testRoot)
+	setupReadFlags(testRoot)
 
 	args := []string{"read", "--path", "/test/param", "--format", "invalid"}
 	testRoot.SetArgs(args)
@@ -112,7 +112,7 @@ func TestReadFormatGithubEnv(t *testing.T) {
 	testFile := filepath.Join(rts.tmpDir, "test.env")
 
 	testRoot := &cobra.Command{Use: "params2env"}
-	setupReadFlags(t, testRoot)
+	setupReadFlags(testRoot)
 
 	oldStdout := os.Stdout
 	r, w, _ := os.Pipe()
@@ -173,7 +173,7 @@ func TestReadFileWriteMode(t *testing.T) {
 			}
 
 			testRoot := &cobra.Command{Use: "params2env"}
-			setupReadFlags(t, testRoot)
+			setupReadFlags(testRoot)
 
 			args := []string{"read", "--path", "/test/param", "--region", "us-west-2", "--format", tt.format, "--file", testFile}
 			testRoot.SetArgs(args)
@@ -233,14 +233,14 @@ line2
 line3`
 
 	mockClient := &awstest.MockSSMClient{
-		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+		GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			return &ssm.GetParameterOutput{
 				Parameter: &types.Parameter{Value: &multiLineValue},
 			}, nil
 		},
 	}
 	origNewClient := aws.NewClient
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+	aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 		return &aws.Client{SSMClient: mockClient}, nil
 	}
 	defer func() { aws.NewClient = origNewClient }()
@@ -327,7 +327,7 @@ func TestGithubEnvRequiresFileDestination(t *testing.T) {
 	}
 
 	testRoot := &cobra.Command{Use: "params2env"}
-	setupReadFlags(t, testRoot)
+	setupReadFlags(testRoot)
 
 	args := []string{"read", "--path", "/test/param", "--region", "us-west-2", "--format", "github-env"}
 	testRoot.SetArgs(args)

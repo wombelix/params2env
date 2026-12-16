@@ -119,7 +119,7 @@ func TestRunCreate(t *testing.T) {
 			ts.output.Reset()
 
 			mockClient := &awstest.MockSSMClient{
-				PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 					return &ssm.PutParameterOutput{}, nil
 				},
 			}
@@ -180,7 +180,7 @@ role: arn:aws:iam::123456789012:role/test
 	ts.setupConfigFile(t, configContent)
 
 	mockClient := &awstest.MockSSMClient{
-		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+		PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},
 	}
@@ -248,7 +248,7 @@ func TestExplicitEmptyValueFlag(t *testing.T) {
 	t.Cleanup(ts.cleanup)
 
 	mockClient := &awstest.MockSSMClient{
-		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+		PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},
 	}

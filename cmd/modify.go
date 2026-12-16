@@ -51,9 +51,9 @@ Examples:
 	RunE:    runModify,
 }
 
-func validateModifyFlags(cmd *cobra.Command, args []string) error {
+func validateModifyFlags(_ *cobra.Command, _ []string) error {
 	if modifyPath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
 	err := validation.ValidateParameterPath(modifyPath)
 	if err != nil {
@@ -83,7 +83,7 @@ func validateModifyValues() error {
 	return nil
 }
 
-func runModify(cmd *cobra.Command, args []string) error {
+func runModify(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -108,7 +108,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 	valueProvided := cmd.Flags().Changed("value")
 	if valueProvided && modifyValue == "" {
-		return fmt.Errorf("value cannot be empty")
+		return errors.New("value cannot be empty")
 	}
 
 	if !valueProvided {
@@ -118,7 +118,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 		}
 		modifyValue = value
 		if modifyValue == "" {
-			return fmt.Errorf("value cannot be empty")
+			return errors.New("value cannot be empty")
 		}
 	}
 

@@ -44,9 +44,9 @@ Examples:
 	RunE:    runDelete,
 }
 
-func validateDeleteFlags(cmd *cobra.Command, args []string) error {
+func validateDeleteFlags(_ *cobra.Command, _ []string) error {
 	if deletePath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
 	err := validation.ValidateParameterPath(deletePath)
 	if err != nil {
@@ -76,7 +76,7 @@ func validateDeleteValues() error {
 	return nil
 }
 
-func runDelete(cmd *cobra.Command, args []string) error {
+func runDelete(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)

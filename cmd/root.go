@@ -30,7 +30,7 @@ It allows you to read, create, and modify parameters, with support for replicati
 across regions and secure string parameters using KMS keys.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			if showVersion {
 				fmt.Printf("params2env version %s (commit %s, built on %s)\n", version, commit, date)
 				return nil
@@ -43,7 +43,7 @@ across regions and secure string parameters using KMS keys.`,
 func init() {
 	registerRootFlags()
 
-	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+	rootCmd.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
 		_, err := logger.InitLogger(logLevel)
 		return err
 	}

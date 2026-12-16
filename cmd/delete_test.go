@@ -22,7 +22,7 @@ type deleteFlags struct {
 	replica string
 }
 
-func setupDeleteFlags(t *testing.T) {
+func setupDeleteFlags() {
 	deletePath = ""
 	deleteRegion = ""
 	deleteRole = ""
@@ -36,7 +36,7 @@ func setupDeleteFlags(t *testing.T) {
 func setupDeleteTest(t *testing.T) *testSetup {
 	t.Helper()
 	ts := setupTest(t)
-	setupDeleteFlags(t)
+	setupDeleteFlags()
 	return ts
 }
 
@@ -104,7 +104,7 @@ func TestRunDelete(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runDeleteTest(t, ts, tt, func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+			runDeleteTest(t, ts, tt, func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 				switch tt.name {
 				case "parameter_not_found":
 					return nil, &types.ParameterNotFound{}
@@ -190,7 +190,7 @@ replica: eu-west-1
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runDeleteTest(t, ts, tt, func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+			runDeleteTest(t, ts, tt, func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 				return &ssm.DeleteParameterOutput{}, nil
 			})
 		})
@@ -241,19 +241,18 @@ func TestDeleteReplicaNotFound(t *testing.T) {
 
 			callCount := 0
 			mockClient := &awstest.MockSSMClient{
-				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					callCount++
 					if callCount == 1 {
 						if tt.primaryError != nil {
 							return nil, tt.primaryError
 						}
 						return &ssm.DeleteParameterOutput{}, nil
-					} else {
-						if tt.replicaError != nil {
-							return nil, tt.replicaError
-						}
-						return &ssm.DeleteParameterOutput{}, nil
 					}
+					if tt.replicaError != nil {
+						return nil, tt.replicaError
+					}
+					return &ssm.DeleteParameterOutput{}, nil
 				},
 			}
 			ts.setupMockClient(mockClient)

@@ -75,7 +75,7 @@ Examples:
 	RunE:    runRead,
 }
 
-func validateReadFlags(cmd *cobra.Command, args []string) error {
+func validateReadFlags(cmd *cobra.Command, _ []string) error {
 	if readPath != "" {
 		err := validation.ValidateParameterPath(readPath)
 		if err != nil {
@@ -93,7 +93,7 @@ func validateReadFlags(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runRead(cmd *cobra.Command, args []string) error {
+func runRead(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -186,7 +186,7 @@ func handleConfigParameters(ctx context.Context, cfg *config.Config) error {
 		outputs = append(outputs, paramOutput{name: name, value: value, path: param.Name, region: region})
 	}
 
-	return writeOutput(outputs, cfg)
+	return writeOutput(outputs)
 }
 
 func handleSingleParameter(ctx context.Context, cfg *config.Config) error {
@@ -215,7 +215,7 @@ func handleSingleParameter(ctx context.Context, cfg *config.Config) error {
 	}
 	outputs := []paramOutput{{name: name, value: value, path: readPath, region: region}}
 
-	return writeOutput(outputs, cfg)
+	return writeOutput(outputs)
 }
 
 // maskValue prints ::add-mask:: commands for GitHub Actions.
@@ -303,14 +303,14 @@ func formatEnvName(paramPath, envName string, cfg *config.Config) (string, error
 	return name, nil
 }
 
-func writeOutput(outputs []paramOutput, cfg *config.Config) error {
+func writeOutput(outputs []paramOutput) error {
 	if readFormat == "github-env" {
-		return writeGithubEnvOutput(outputs, cfg)
+		return writeGithubEnvOutput(outputs)
 	}
 	return writeEnvOutput(outputs)
 }
 
-func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
+func writeGithubEnvOutput(outputs []paramOutput) error {
 	var fileContent []string
 
 	for _, out := range outputs {

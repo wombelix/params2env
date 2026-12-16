@@ -57,9 +57,9 @@ Examples:
 	RunE:    runCreate,
 }
 
-func validateCreateFlags(cmd *cobra.Command, args []string) error {
+func validateCreateFlags(_ *cobra.Command, _ []string) error {
 	if createPath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
 	err := validation.ValidateParameterPath(createPath)
 	if err != nil {
@@ -129,7 +129,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 
 	valueProvided := cmd.Flags().Changed("value")
 	if valueProvided && createValue == "" {
-		return fmt.Errorf("value cannot be empty")
+		return errors.New("value cannot be empty")
 	}
 
 	if !valueProvided {
@@ -139,7 +139,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		}
 		createValue = value
 		if createValue == "" {
-			return fmt.Errorf("value cannot be empty")
+			return errors.New("value cannot be empty")
 		}
 	}
 

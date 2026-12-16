@@ -30,7 +30,7 @@ func setupReadTest(t *testing.T) *readTestSetup {
 
 	origNewClient := aws.NewClient
 	mockClient := &awstest.MockSSMClient{
-		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+		GetParamFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value"
 			return &ssm.GetParameterOutput{
 				Parameter: &types.Parameter{
@@ -39,7 +39,7 @@ func setupReadTest(t *testing.T) *readTestSetup {
 			}, nil
 		},
 	}
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+	aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 		return &aws.Client{SSMClient: mockClient}, nil
 	}
 
@@ -53,7 +53,7 @@ func (rts *readTestSetup) cleanup() {
 	aws.NewClient = rts.origNewClient
 }
 
-func setupReadFlags(t *testing.T, testRoot *cobra.Command) {
+func setupReadFlags(testRoot *cobra.Command) {
 	readCmd.ResetFlags()
 	registerReadFlags()
 	testRoot.AddCommand(readCmd)

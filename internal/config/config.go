@@ -18,8 +18,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ErrInvalidConfig wraps all errors from Validate.
 var ErrInvalidConfig = errors.New("invalid configuration")
 
+// Config holds the settings of a config file.
 type Config struct {
 	Region    string        `yaml:"region,omitempty"`
 	Replica   string        `yaml:"replica,omitempty"`
@@ -32,12 +34,14 @@ type Config struct {
 	Params    []ParamConfig `yaml:"params,omitempty"`
 }
 
+// ParamConfig is one entry of the params list in a config file.
 type ParamConfig struct {
 	Name   string `yaml:"name"`
 	Env    string `yaml:"env,omitempty"`
 	Region string `yaml:"region,omitempty"`
 }
 
+// Validate checks that each param has a name and that format is empty, env or github-env.
 func (c *Config) Validate() error {
 	for i, param := range c.Params {
 		if param.Name == "" {
@@ -52,7 +56,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// Loads config from ~/.params2env.yaml then ./.params2env.yaml (local wins).
+// LoadConfig loads ~/.params2env.yaml, then ./.params2env.yaml. Local values win.
 func LoadConfig() (*Config, error) {
 	var cfg Config
 

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+// Package logger sets up the default slog logger with a level from the CLI.
 package logger
 
 import (

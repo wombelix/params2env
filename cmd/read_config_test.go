@@ -25,7 +25,7 @@ func TestRunReadWithConfig(t *testing.T) {
 	defer rts.cleanup()
 
 	mockClient := &awstest.MockSSMClient{
-		GetParamFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+		GetParamFunc: func(_ context.Context, input *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 			value := "test-value-" + *input.Name
 			return &ssm.GetParameterOutput{
 				Parameter: &types.Parameter{
@@ -34,7 +34,7 @@ func TestRunReadWithConfig(t *testing.T) {
 			}, nil
 		},
 	}
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
+	aws.NewClient = func(_ context.Context, _, _ string) (*aws.Client, error) {
 		return &aws.Client{SSMClient: mockClient}, nil
 	}
 

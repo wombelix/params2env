@@ -132,7 +132,7 @@ func TestReadBatchUsesMergedConfig(t *testing.T) {
 			}
 
 			testRoot := &cobra.Command{Use: "params2env"}
-			setupReadFlags(t, testRoot)
+			setupReadFlags(testRoot)
 			testRoot.SetArgs(append([]string{"read"}, tt.args...))
 
 			var execErr error

@@ -29,7 +29,7 @@ func TestGetParameter(t *testing.T) {
 		{
 			name:      "successful get",
 			paramName: "/test/param",
-			mockFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				value := "test-value"
 				return &ssm.GetParameterOutput{
 					Parameter: &types.Parameter{
@@ -50,7 +50,7 @@ func TestGetParameter(t *testing.T) {
 		{
 			name:      "parameter not found",
 			paramName: "/test/notfound",
-			mockFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				return nil, &types.ParameterNotFound{}
 			},
 			wantErr:     true,
@@ -59,7 +59,7 @@ func TestGetParameter(t *testing.T) {
 		{
 			name:      "nil value",
 			paramName: "/test/nil",
-			mockFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				return &ssm.GetParameterOutput{
 					Parameter: &types.Parameter{
 						Value: nil,
@@ -72,7 +72,7 @@ func TestGetParameter(t *testing.T) {
 		{
 			name:      "nil parameter",
 			paramName: "/test/nilparam",
-			mockFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				return &ssm.GetParameterOutput{
 					Parameter: nil,
 				}, nil
@@ -83,8 +83,8 @@ func TestGetParameter(t *testing.T) {
 		{
 			name:      "aws error",
 			paramName: "/test/error",
-			mockFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
-				return nil, fmt.Errorf("AWS error")
+			mockFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+				return nil, errors.New("AWS error")
 			},
 			wantErr:     true,
 			errContains: "failed to get parameter",
@@ -136,7 +136,7 @@ func TestCreateParameter(t *testing.T) {
 			value:       "test-value",
 			description: "test description",
 			paramType:   ParameterTypeString,
-			mockFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
 			wantErr: false,
@@ -148,7 +148,7 @@ func TestCreateParameter(t *testing.T) {
 			description: "test secret",
 			paramType:   ParameterTypeSecureString,
 			kmsKeyID:    strPtr("test-key"),
-			mockFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
 			wantErr: false,
@@ -182,7 +182,7 @@ func TestCreateParameter(t *testing.T) {
 			paramName: "/test/exists",
 			value:     "test-value",
 			paramType: ParameterTypeString,
-			mockFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return nil, &types.ParameterAlreadyExists{}
 			},
 			wantErr:     true,
@@ -195,7 +195,7 @@ func TestCreateParameter(t *testing.T) {
 			description: "test description",
 			paramType:   ParameterTypeString,
 			overwrite:   true,
-			mockFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
 			wantErr: false,
@@ -219,8 +219,8 @@ func TestCreateParameter(t *testing.T) {
 			paramName: "/test/error",
 			value:     "test-value",
 			paramType: ParameterTypeString,
-			mockFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
-				return nil, fmt.Errorf("AWS error")
+			mockFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+				return nil, errors.New("AWS error")
 			},
 			wantErr:     true,
 			errContains: "failed to create parameter",
@@ -251,7 +251,7 @@ func TestCreateParameter(t *testing.T) {
 
 func TestModifyParameter(t *testing.T) {
 	// Helper to create a successful GetParamFunc that returns an existing parameter
-	successGetFunc := func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+	successGetFunc := func(_ context.Context, input *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 		// The existence check must not decrypt the value
 		if input.WithDecryption != nil && *input.WithDecryption {
 			return nil, errors.New("existence check requested decryption")
@@ -280,7 +280,7 @@ func TestModifyParameter(t *testing.T) {
 			value:       "new-value",
 			description: "updated description",
 			getFunc:     successGetFunc,
-			putFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			putFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
 			wantErr: false,
@@ -303,11 +303,11 @@ func TestModifyParameter(t *testing.T) {
 			name:      "parameter not found during existence check",
 			paramName: "/test/notfound",
 			value:     "new-value",
-			getFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			getFunc: func(_ context.Context, _ *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				return nil, &types.ParameterNotFound{}
 			},
 			// putFunc intentionally set to panic if called - proves existence check prevents PutParameter
-			putFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			putFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				panic("PutParameter should not be called when parameter doesn't exist")
 			},
 			wantErr:     true,
@@ -318,8 +318,8 @@ func TestModifyParameter(t *testing.T) {
 			paramName: "/test/error",
 			value:     "new-value",
 			getFunc:   successGetFunc,
-			putFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
-				return nil, fmt.Errorf("AWS error")
+			putFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+				return nil, errors.New("AWS error")
 			},
 			wantErr:     true,
 			errContains: "failed to modify parameter",
@@ -330,7 +330,7 @@ func TestModifyParameter(t *testing.T) {
 			value:       "new-value",
 			description: "",
 			getFunc:     successGetFunc,
-			putFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			putFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				return &ssm.PutParameterOutput{}, nil
 			},
 			wantErr: false,
@@ -339,11 +339,11 @@ func TestModifyParameter(t *testing.T) {
 			name:      "access denied during existence check",
 			paramName: "/test/noaccess",
 			value:     "new-value",
-			getFunc: func(ctx context.Context, input *ssm.GetParameterInput, opts ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
+			getFunc: func(_ context.Context, input *ssm.GetParameterInput, _ ...func(*ssm.Options)) (*ssm.GetParameterOutput, error) {
 				return nil, fmt.Errorf("%w to get parameter %s", ErrNoAccess, *input.Name)
 			},
 			// putFunc intentionally set to panic if called - proves existence check prevents PutParameter
-			putFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			putFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 				panic("PutParameter should not be called when access is denied")
 			},
 			wantErr:     true,
@@ -428,7 +428,7 @@ func TestDeleteParameter(t *testing.T) {
 		{
 			name: "successful_delete",
 			mock: &awstest.MockSSMClient{
-				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					return &ssm.DeleteParameterOutput{}, nil
 				},
 			},
@@ -437,7 +437,7 @@ func TestDeleteParameter(t *testing.T) {
 		{
 			name: "parameter_not_found",
 			mock: &awstest.MockSSMClient{
-				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
 					return nil, &types.ParameterNotFound{}
 				},
 			},
@@ -446,8 +446,8 @@ func TestDeleteParameter(t *testing.T) {
 		{
 			name: "aws_error",
 			mock: &awstest.MockSSMClient{
-				DeleteParamFunc: func(ctx context.Context, input *ssm.DeleteParameterInput, opts ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
-					return nil, fmt.Errorf("AWS error")
+				DeleteParamFunc: func(_ context.Context, _ *ssm.DeleteParameterInput, _ ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error) {
+					return nil, errors.New("AWS error")
 				},
 			},
 			wantErr: true,
