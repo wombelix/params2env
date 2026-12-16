@@ -367,7 +367,7 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", param.Name, readRegion)
 		}
 
-		return appendToFile(readFile, output)
+		return overwriteFile(readFile, output)
 	}
 
 	fmt.Print(output)
@@ -378,6 +378,20 @@ func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *con
 func shellQuote(value string) string {
 	escaped := strings.ReplaceAll(value, "'", `'\''`)
 	return "'" + escaped + "'"
+}
+
+func overwriteFile(filename, content string) error {
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600) //nolint:gosec // G304: output path is chosen by the user
+	if err != nil {
+		return fmt.Errorf("failed to open file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	_, err = file.WriteString(content)
+	if err != nil {
+		return fmt.Errorf("failed to write to file: %w", err)
+	}
+	return nil
 }
 
 func appendToFile(filename, content string) error {

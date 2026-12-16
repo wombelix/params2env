@@ -824,7 +824,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 2.6
+Next step: X.1
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -841,7 +841,7 @@ Next step: 2.6
 | 2.3 | A4 | done | Validation in `formatEnvName` in `cmd/read.go`, which now returns an error. Prefixes are validated, not mapped. README examples stay for 8.4. |
 | 2.4 | A6 | done | Status lines of create, modify and delete stay on stdout. They are not used with `eval`. |
 | 2.5 | A5 | done | Check is in `maskValue` in `cmd/read.go`. |
-| 2.6 | A7 | todo | |
+| 2.6 | A7 | done | New `overwriteFile` in `cmd/read.go`. An existing file keeps its mode, no chmod to 0600. README text stays for 8.4. |
 | X.1 | X1 | todo | |
 | 3.1 | D6 | todo | |
 | 3.2 | B1, D5 | todo | |

@@ -664,28 +664,53 @@ func TestReadFormatGithubEnv(t *testing.T) {
 	}
 }
 
-func TestReadAppendToFile(t *testing.T) {
-	rts := setupReadTest(t)
-	defer rts.cleanup()
-
-	testFile := filepath.Join(rts.tmpDir, "append_test.env")
-	_ = os.WriteFile(testFile, []byte("EXISTING=value\n"), 0600)
-
-	testRoot := &cobra.Command{Use: "params2env"}
-	setupReadFlags(t, testRoot)
-
-	args := []string{"read", "--path", "/test/param", "--region", "us-west-2", "--file", testFile}
-	testRoot.SetArgs(args)
-	err := testRoot.Execute()
-
-	if err != nil {
-		t.Errorf("Append test failed: %v", err)
+func TestReadFileWriteMode(t *testing.T) {
+	tests := []struct {
+		name   string
+		format string
+		want   string
+	}{
+		{
+			name:   "env_overwrites",
+			format: "env",
+			want:   "export PARAM='test-value'\n",
+		},
+		{
+			name:   "github_env_appends",
+			format: "github-env",
+			want:   "EXISTING=value\nPARAM=test-value\n",
+		},
 	}
 
-	content, _ := os.ReadFile(testFile)
-	want := "EXISTING=value\nexport PARAM='test-value'\n"
-	if string(content) != want {
-		t.Errorf("Expected append, got: %q, want: %q", string(content), want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rts := setupReadTest(t)
+			defer rts.cleanup()
+
+			testFile := filepath.Join(rts.tmpDir, "existing.env")
+			err := os.WriteFile(testFile, []byte("EXISTING=value\n"), 0600)
+			if err != nil {
+				t.Fatalf("Failed to write existing file: %v", err)
+			}
+
+			testRoot := &cobra.Command{Use: "params2env"}
+			setupReadFlags(t, testRoot)
+
+			args := []string{"read", "--path", "/test/param", "--region", "us-west-2", "--format", tt.format, "--file", testFile}
+			testRoot.SetArgs(args)
+			err = testRoot.Execute()
+			if err != nil {
+				t.Fatalf("Execute() failed: %v", err)
+			}
+
+			content, err := os.ReadFile(testFile) //nolint:gosec // G304: path is a test temp file
+			if err != nil {
+				t.Fatalf("Failed to read output file: %v", err)
+			}
+			if string(content) != tt.want {
+				t.Errorf("File content = %q, want %q", string(content), tt.want)
+			}
+		})
 	}
 }
 
