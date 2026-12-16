@@ -62,16 +62,9 @@ func LoadConfig() (*Config, error) {
 
 	home, err := os.UserHomeDir()
 	if err == nil {
-		homeConfig := filepath.Join(home, ".params2env.yaml")
-		if fileExists(homeConfig) {
-			err = loadFile(homeConfig, &cfg)
-			if err != nil {
-				return nil, fmt.Errorf("failed to load global config %s: %w", homeConfig, err)
-			}
-			err = cfg.Validate()
-			if err != nil {
-				return nil, fmt.Errorf("invalid global config %s: %w", homeConfig, err)
-			}
+		err = loadGlobalConfig(filepath.Join(home, ".params2env.yaml"), &cfg)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -94,6 +87,22 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+// Skips without error when the file is missing.
+func loadGlobalConfig(filename string, cfg *Config) error {
+	if !fileExists(filename) {
+		return nil
+	}
+	err := loadFile(filename, cfg)
+	if err != nil {
+		return fmt.Errorf("failed to load global config %s: %w", filename, err)
+	}
+	err = cfg.Validate()
+	if err != nil {
+		return fmt.Errorf("invalid global config %s: %w", filename, err)
+	}
+	return nil
 }
 
 // A local config in an untrusted checkout can redirect output or assume a role.

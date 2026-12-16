@@ -832,7 +832,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 7.4d
+Next step: 7.4e
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -880,7 +880,7 @@ Next step: 7.4d
 | 7.4a | D8 gocritic | done | Split 7.4 into 7.4a to 7.4e, one linter group each. `main` now calls `os.Exit(run())`, so the deferred `stop` and `cancel` run first. No unit test for `main`, checked by running the binary (approved). |
 | 7.4b | D8 govet, gocognit `runCreate` | done | Value input moved to `resolveCreateValue`. Shadowed `err` in create and modify now assigns to the outer `err`, also in the replica blocks. No new test, existing tests cover each branch (approved). Fixing gocognit made a hidden revive unused-parameter issue on the same line visible: `args` in `runCreate` became `_`. Full lint now reports 27 issues. |
 | 7.4c | D8 modernize | done | `errors.As` became `errors.AsType` (approved), `strings.Split` became `SplitSeq`, test helpers `strPtr` and `boolPtr` became `new(x)`. The `AccessDeniedException` mapping in `internal/aws` had no test. Pinning tests added in the new file `ssm_access_test.go`, because `ssm_test.go` is above 300 lines. Full lint now reports 10 issues. |
-| 7.4d | D8 nestif `config.go` | todo | |
+| 7.4d | D8 nestif `config.go` | done | Loading of the global config moved to `loadGlobalConfig(filename, cfg)`. `LoadConfig` keeps the `UserHomeDir` call, because a `return nil` on its error in the new function triggers `nilerr` (approved). New pinning test `TestLoadConfigInvalidGlobal` in the new file `config_load_test.go`, because `config_test.go` is above 300 lines. The Validate error of the global config had no test. Full lint now reports 9 issues. |
 | 7.4e | D8 gocognit, nestif in tests | todo | |
 | 8.1 | G1, G2, G3 | todo | |
 | 8.2 | G4, G5, G6 | todo | |
