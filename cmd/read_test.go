@@ -581,6 +581,71 @@ func TestReadConfigFormatIntegration(t *testing.T) {
 	}
 }
 
+func TestReadConfigUpperMerge(t *testing.T) {
+	configFalse := false
+	configTrue := true
+
+	tests := []struct {
+		name             string
+		configUpper      *bool
+		cliUpper         bool
+		upperExplicitSet bool
+		wantUpper        bool
+	}{
+		{
+			name:             "config false applies when flag not set",
+			configUpper:      &configFalse,
+			cliUpper:         true, // default value
+			upperExplicitSet: false,
+			wantUpper:        false,
+		},
+		{
+			name:             "flag false overrides config true",
+			configUpper:      &configTrue,
+			cliUpper:         false,
+			upperExplicitSet: true,
+			wantUpper:        false,
+		},
+		{
+			name:             "no config value keeps flag default",
+			configUpper:      nil,
+			cliUpper:         true,
+			upperExplicitSet: false,
+			wantUpper:        true,
+		},
+		{
+			name:             "flag true overrides config false",
+			configUpper:      &configFalse,
+			cliUpper:         true,
+			upperExplicitSet: true,
+			wantUpper:        true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &config.Config{
+				Upper: tt.configUpper,
+			}
+
+			origUpper := readUpper
+			origExplicitSet := readUpperExplicitSet
+			readUpper = tt.cliUpper
+			readUpperExplicitSet = tt.upperExplicitSet
+			defer func() {
+				readUpper = origUpper
+				readUpperExplicitSet = origExplicitSet
+			}()
+
+			mergeReadConfig(cfg)
+
+			if readUpper != tt.wantUpper {
+				t.Errorf("Expected upper %v, got %v", tt.wantUpper, readUpper)
+			}
+		})
+	}
+}
+
 // Format validation tests
 func TestReadFormatValidation(t *testing.T) {
 	rts := setupReadTest(t)

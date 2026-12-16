@@ -56,7 +56,7 @@ func setupRootCmd() {
 	registerRootFlags()
 	// reset globals
 	readPath, readRegion, readRole, readFile, readEnvName, readPrefix = "", "", "", "", "", ""
-	readUpper, readFormat, readFormatExplicitSet = true, "env", false
+	readUpper, readFormat, readFormatExplicitSet, readUpperExplicitSet = true, "env", false, false
 	modifyPath, modifyValue, modifyDesc, modifyRegion, modifyRole, modifyReplica = "", "", "", "", "", ""
 
 	rootCmd.AddCommand(readCmd)

@@ -30,6 +30,7 @@ var (
 	readEnvName           string
 	readFormat            string
 	readFormatExplicitSet bool
+	readUpperExplicitSet  bool
 )
 
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -90,6 +91,7 @@ func validateReadFlags(cmd *cobra.Command, args []string) error {
 	}
 
 	readFormatExplicitSet = cmd.Flags().Changed("format")
+	readUpperExplicitSet = cmd.Flags().Changed("upper")
 
 	return nil
 }
@@ -197,7 +199,7 @@ func mergeReadConfig(cfg *config.Config) {
 	if !readFormatExplicitSet && cfg.Format != "" {
 		readFormat = cfg.Format
 	}
-	if cfg.Upper != nil && !readUpper {
+	if !readUpperExplicitSet && cfg.Upper != nil {
 		readUpper = *cfg.Upper
 	}
 }
