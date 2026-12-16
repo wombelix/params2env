@@ -26,6 +26,7 @@ SPDX-License-Identifier: Apache-2.0
   * [Subcommand: modify](#subcommand-modify)
   * [Subcommand: delete](#subcommand-delete)
   * [YAML configuration file reference](#yaml-configuration-file-reference)
+    * [Trust model](#trust-model)
 * [Build and Test](#build-and-test)
   * [Makefile](#makefile)
   * [Integration Tests](#integration-tests)
@@ -309,6 +310,15 @@ params:
     region: <region override>
     output: <output format override>
 ```
+
+#### Trust model
+
+The local config is read from the current directory. It can set the
+output file, the IAM role and the parameter list. Run params2env only
+in directories you trust, for example not in an unreviewed checkout.
+When the local config sets `file` or `role`, params2env prints a
+warning to stderr. It never refuses such a config, because a path
+outside the directory can be a valid choice.
 
 #### Config fields by command
 

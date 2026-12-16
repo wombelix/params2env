@@ -5,6 +5,7 @@
 package config
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -426,6 +427,99 @@ func TestLoadFile(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("loadFile() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocalConfigWarning(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{
+			name: "no file and no role",
+			cfg:  Config{Region: "eu-west-1"},
+			want: "",
+		},
+		{
+			name: "file only",
+			cfg:  Config{File: ".env"},
+			want: "warning: local config .params2env.yaml sets file, use it only if you trust it",
+		},
+		{
+			name: "role only",
+			cfg:  Config{Role: "arn:aws:iam::123456789012:role/test"},
+			want: "warning: local config .params2env.yaml sets role, use it only if you trust it",
+		},
+		{
+			name: "file and role",
+			cfg:  Config{File: ".env", Role: "arn:aws:iam::123456789012:role/test"},
+			want: "warning: local config .params2env.yaml sets file and role, use it only if you trust it",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := localConfigWarning(".params2env.yaml", &tt.cfg)
+			if got != tt.want {
+				t.Errorf("localConfigWarning() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigLocalWarning(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "local config with role",
+			content: "role: arn:aws:iam::123456789012:role/test\n",
+			want:    "warning: local config .params2env.yaml sets role, use it only if you trust it\n",
+		},
+		{
+			name:    "local config without file and role",
+			content: "region: eu-west-1\n",
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			workDir := t.TempDir()
+			t.Chdir(workDir)
+			err := os.WriteFile(".params2env.yaml", []byte(tt.content), 0o600)
+			if err != nil {
+				t.Fatalf("Failed to write config: %v", err)
+			}
+
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("os.Pipe() failed: %v", err)
+			}
+			origStderr := os.Stderr
+			os.Stderr = w
+			_, loadErr := LoadConfig()
+			os.Stderr = origStderr
+			err = w.Close()
+			if err != nil {
+				t.Fatalf("Failed to close pipe: %v", err)
+			}
+			output, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatalf("Failed to read stderr: %v", err)
+			}
+
+			if loadErr != nil {
+				t.Fatalf("LoadConfig() error = %v", loadErr)
+			}
+			if string(output) != tt.want {
+				t.Errorf("stderr = %q, want %q", string(output), tt.want)
 			}
 		})
 	}

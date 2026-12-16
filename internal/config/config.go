@@ -78,10 +78,29 @@ func LoadConfig() (*Config, error) {
 		if err := localCfg.Validate(); err != nil {
 			return nil, fmt.Errorf("invalid local config %s: %w", cwdConfig, err)
 		}
+		warning := localConfigWarning(cwdConfig, &localCfg)
+		if warning != "" {
+			fmt.Fprintln(os.Stderr, warning)
+		}
 		mergeConfig(&cfg, &localCfg)
 	}
 
 	return &cfg, nil
+}
+
+// A local config in an untrusted checkout can redirect output or assume a role.
+func localConfigWarning(filename string, cfg *Config) string {
+	var keys []string
+	if cfg.File != "" {
+		keys = append(keys, "file")
+	}
+	if cfg.Role != "" {
+		keys = append(keys, "role")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("warning: local config %s sets %s, use it only if you trust it", filename, strings.Join(keys, " and "))
 }
 
 func fileExists(filename string) bool {
