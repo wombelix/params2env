@@ -587,6 +587,11 @@ Paths are relative to `wombelix/build-helper-scripts` at `7ea23bf`.
   with its commit hash. Third-party actions here
   (`actions/checkout@v7`, `aws-actions/configure-aws-credentials@v6`)
   get SHA pins as in F5.
+  Added in 8.7a: the tag pin alone still installs the latest
+  release, because `version` defaults to `latest`
+  (params2env `action.yml:38`). Each use also sets `version:` to the same
+  release. git-repo-mgmt `opentofu.yml:52` uses
+  `wombelix/params2env@main` as well and gets the same pin.
 * **X5** Low `[src]` `mirror.yml:71`, `89-98`. `${{ inputs.* }}` and
   `${{ github.event.repository.name }}` are expanded inside `run`
   scripts. Same pattern as F3. The inputs come from your own
@@ -958,7 +963,7 @@ Next step: 8.8
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
 | X.5 | X10, X11 | todo | |
-| X.6 | X4 | todo | |
+| X.6 | X4 | todo | Added in 8.7a: set `version:` on each use, and pin git-repo-mgmt `opentofu.yml:52` too. |
 | T.1 | T3 | todo | |
 | T.2 | T2 | todo | |
 | T.3 | T4 | todo | |
