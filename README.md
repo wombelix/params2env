@@ -85,6 +85,14 @@ gh attestation verify params2env_1.0.0_linux_amd64.tar.gz \
   --signer-workflow wombelix/params2env/.github/workflows/release.yml
 ```
 
+Without the GitHub CLI, check the archive against the checksums file
+of the same release. This detects a broken download, but not a
+changed release, because both files come from the same place.
+
+```bash
+sha256sum --ignore-missing -c params2env_1.0.0_checksums.txt
+```
+
 ## Shell Completion
 
 Generate shell completion scripts.
