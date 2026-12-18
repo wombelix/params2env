@@ -143,6 +143,40 @@ check_github_env_read() {
     compare_value "${name}<<${delimiter}"$'\n'"${expected}"$'\n'"${delimiter}" "$content"
 }
 
+# Prints the type and the KMS key ID of a parameter, separated by a tab
+param_type_and_key() {
+    local path=$1
+    local region=$2
+    aws ssm describe-parameters --region "$region" \
+        --parameter-filters "Key=Name,Values=${path}" \
+        --query 'Parameters[0].[Type,KeyId]' --output text --no-cli-pager
+}
+
+# Usage: check_type_and_key DESCRIPTION EXPECTED PATH REGION
+# EXPECTED is the output of param_type_and_key from before the change.
+check_type_and_key() {
+    local description=$1
+    local expected=$2
+    local path=$3
+    local region=$4
+
+    echo "Running: $description"
+    echo "  aws ssm describe-parameters for ${path} in ${region}"
+
+    local actual
+    if ! actual=$(param_type_and_key "$path" "$region"); then
+        echo -e "${RED}✗ Failed${NC}"
+        return 1
+    fi
+
+    if [[ $actual != SecureString* ]]; then
+        echo -e "${RED}✗ Failed - not a SecureString${NC}"
+        printf '  actual: %q\n' "$actual"
+        return 1
+    fi
+    compare_value "$expected" "$actual"
+}
+
 run_cmd_expect_fail() {
     local cmd=$1
     local description=$2

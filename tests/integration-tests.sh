@@ -106,8 +106,17 @@ check_env_read "Read SecureString parameter (default output)" SECURE_PARAM_AWS '
 check_env_file_read "Read SecureString parameter (to file)" ./test-secure-aws.env SECURE_PARAM_AWS 'secure-value-1' \
     --path /params2env-test/secure-param-aws --region "${PRIMARY_REGION}"
 
+aws_key_primary=$(param_type_and_key /params2env-test/secure-param-aws "${PRIMARY_REGION}")
+aws_key_replica=$(param_type_and_key /params2env-test/secure-param-aws "${SECONDARY_REGION}")
+
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-aws' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (--value flag)"
+
+check_type_and_key "Modify keeps type and KMS key (primary Region)" "$aws_key_primary" \
+    /params2env-test/secure-param-aws "${PRIMARY_REGION}"
+
+check_type_and_key "Modify keeps type and KMS key (replica Region)" "$aws_key_replica" \
+    /params2env-test/secure-param-aws "${SECONDARY_REGION}"
 
 check_env_read "Read modified SecureString parameter (replica Region)" SECURE_PARAM_AWS 'secure-value-2' \
     --path /params2env-test/secure-param-aws --region "${SECONDARY_REGION}"
@@ -135,8 +144,17 @@ if [ "$USE_CUSTOM_KMS" = true ]; then
     check_env_file_read "Read SecureString parameter (custom key, to file)" ./test-secure-custom.env SECURE_PARAM_CUSTOM 'secure-value-1' \
         --path /params2env-test/secure-param-custom --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
+    custom_key_primary=$(param_type_and_key /params2env-test/secure-param-custom "${PRIMARY_REGION}")
+    custom_key_replica=$(param_type_and_key /params2env-test/secure-param-custom "${SECONDARY_REGION}")
+
     run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-custom' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
         "Modify SecureString parameter (custom key)"
+
+    check_type_and_key "Modify keeps type and KMS key (custom key, primary Region)" "$custom_key_primary" \
+        /params2env-test/secure-param-custom "${PRIMARY_REGION}"
+
+    check_type_and_key "Modify keeps type and KMS key (custom key, replica Region)" "$custom_key_replica" \
+        /params2env-test/secure-param-custom "${SECONDARY_REGION}"
 
     check_env_read "Read modified SecureString parameter (custom key, replica Region)" SECURE_PARAM_CUSTOM 'secure-value-2' \
         --path /params2env-test/secure-param-custom --region "${SECONDARY_REGION}" --role "${TEST_ROLE_ARN}"
@@ -222,6 +240,9 @@ run_cmd "$PARAMS2ENV modify --path '/params2env-test/param1' --value 'config-val
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/param2' --value 'config-value-2-modified'" \
     "Modify second parameter"
 
+# The config sets a replica, which would break deletes of single-Region parameters below
+rm -f .params2env.yaml
+
 echo -e "\n${GREEN}=== Testing Error Scenarios ===${NC}"
 
 run_cmd_expect_fail "$PARAMS2ENV read --path '/params2env-test/nonexistent-param' --region '${PRIMARY_REGION}'" \
@@ -270,18 +291,18 @@ echo -e "\n${GREEN}=== Testing Delete ===${NC}"
 
 for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2"; do
     run_cmd "$PARAMS2ENV delete --path '$param' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Delete parameter: $param" || true
+        "Delete parameter: $param"
 done
 
 # Special values exist only in the primary Region
 for name in "${special_names[@]}" stdin; do
     run_cmd "$PARAMS2ENV delete --path '/params2env-test/special-${name}' --region '${PRIMARY_REGION}'" \
-        "Delete parameter: /params2env-test/special-${name}" || true
+        "Delete parameter: /params2env-test/special-${name}"
 done
 
 if [ "$USE_CUSTOM_KMS" = true ]; then
     run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
-        "Delete SecureString parameter (custom key)" || true
+        "Delete SecureString parameter (custom key)"
 fi
 
 cleanup
