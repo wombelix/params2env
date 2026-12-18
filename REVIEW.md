@@ -911,7 +911,8 @@ Next step: 8.4
 | T.4 | T1 | todo | |
 | T.5 | T5 | todo | |
 
-Deferred tasks: all open. Mark each one here when done.
+Deferred tasks: 1 partly done (C2 open), all others open. Mark each
+one here when done.
 
 ## Deferred tasks
 
@@ -926,6 +927,10 @@ These could not be done in the review environment.
      neither is sent? AWS docs do not say.
    * A1 to A3: do values with `$`, backticks, quotes and newlines
      survive create, read, `eval` and a `GITHUB_ENV` file unchanged?
+
+   Run on 2026-12-18 with `task integration:all`: A1 to A3 pass, and
+   modify keeps the type and the KMS key ID in both Regions, with
+   `aws/ssm` and a multi-Region key. C2 is still open.
 2. **GitHub run of the workflows.** After phases 1 and 6, check on
    GitHub that the pre-commit job works with its Docker hooks, the
    ARM64 job runs on an ARM runner, the action rejects a bad
