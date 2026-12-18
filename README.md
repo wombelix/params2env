@@ -46,19 +46,19 @@ Use the reusable action to install params2env in your
 workflows (Linux runners only):
 
 ```yaml
-- uses: wombelix/params2env@v0.6.0
+- uses: wombelix/params2env@v1.0.0
 ```
 
 This installs the latest released version of the CLI.
 To pin a specific CLI version:
 
 ```yaml
-- uses: wombelix/params2env@v0.6.0
+- uses: wombelix/params2env@v1.0.0
   with:
     version: 0.4.0
 ```
 
-The action version (e.g., `@v0.6.0`) and CLI version
+The action version (e.g., `@v1.0.0`) and CLI version
 can differ, allowing you to use a newer action while
 pinning the CLI.
 
