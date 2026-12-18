@@ -6,12 +6,36 @@
 
 # Setup and cleanup of the test resources, sourced by tests/integration-tests.sh.
 
+# Asks a yes or no question. DEFAULT (y or n) applies to an empty answer.
+# With ASSUME_YES=true it answers yes without asking.
+confirm() {
+    local prompt=$1
+    local default=$2
+
+    if [ "${ASSUME_YES:-}" = true ]; then
+        echo "${prompt} y (ASSUME_YES=true)"
+        return 0
+    fi
+
+    local answer
+    echo -en "${WHITE}${prompt} ${NC}"
+    read -r answer
+    answer=${answer:-$default}
+    [[ $answer =~ ^[Yy]$ ]]
+}
+
 validate_environment() {
     local missing_vars=()
 
     if [ -z "${AWS_ACCOUNT_ID}" ]; then
-        missing_vars+=("AWS_ACCOUNT_ID")
-    elif ! [[ "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
+        echo -e "${YELLOW}AWS_ACCOUNT_ID not set, reading it from the current identity...${NC}"
+        if ! AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text 2>/dev/null); then
+            echo -e "${RED}Error: Failed to get current AWS identity. Please ensure AWS credentials are configured.${NC}"
+            return 1
+        fi
+        echo -e "${GREEN}Using account: ${AWS_ACCOUNT_ID}${NC}"
+    fi
+    if ! [[ "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
         echo -e "${RED}Error: AWS_ACCOUNT_ID must be a 12-digit number${NC}"
         return 1
     fi
@@ -65,10 +89,9 @@ validate_environment() {
             echo -e "${YELLOW}  - $var${NC}"
         done
         echo -e "\nPlease set them before running this script:"
-        echo -e "${GREEN}export AWS_ACCOUNT_ID=\"123456789012\"  # Your AWS account ID"
-        echo -e "export PRIMARY_REGION=\"eu-central-1\"   # Your primary region"
+        echo -e "${GREEN}export PRIMARY_REGION=\"eu-central-1\"   # Your primary region"
         echo -e "export SECONDARY_REGION=\"eu-west-1\"    # Your secondary region${NC}"
-        echo -e "${YELLOW}# AWS_IAM_PRINCIPAL will be auto-detected from your current AWS identity${NC}"
+        echo -e "${YELLOW}# AWS_ACCOUNT_ID and AWS_IAM_PRINCIPAL are read from your current AWS identity${NC}"
         return 1
     fi
 
@@ -178,10 +201,7 @@ check_existing_resources() {
         echo "IAM policy: ${TEST_POLICY_ARN}"
     fi
     echo
-    echo -en "${WHITE}Do you want to clean up these resources before proceeding? [Y/n] ${NC}"
-    read -r cleanup_response
-    cleanup_response=${cleanup_response:-y}
-    if [[ ! $cleanup_response =~ ^[Yy]$ ]]; then
+    if ! confirm "Do you want to clean up these resources before proceeding? [Y/n]" y; then
         echo -e "${RED}Error: the tests need a clean start. Remove the resources or answer yes.${NC}"
         exit 1
     fi
@@ -285,9 +305,7 @@ print_resource_info() {
     echo "   - /params2env-test/special-* (values with \$, backticks, quotes and newlines)"
 
     echo
-    echo -en "${WHITE}Do you want to proceed? [y/N] ${NC}"
-    read -r proceed
-    if [[ ! $proceed =~ ^[Yy]$ ]]; then
+    if ! confirm "Do you want to proceed? [y/N]" n; then
         echo "Aborting."
         exit 0
     fi
@@ -407,9 +425,7 @@ configure_kms() {
         exit 1
     fi
 
-    echo -en "${WHITE}Do you want to test with these customer managed KMS keys? [Y/n] ${NC}"
-    read -r use_existing_keys
-    if [[ ! $use_existing_keys =~ ^[Nn]$ ]]; then
+    if confirm "Do you want to test with these customer managed KMS keys? [Y/n]" y; then
         USE_CUSTOM_KMS=true
     fi
 }
