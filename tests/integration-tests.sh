@@ -139,7 +139,7 @@ cleanup() {
     cleanup_ssm_parameters "${PRIMARY_REGION}" || true
     cleanup_ssm_parameters "${SECONDARY_REGION}" || true
     cleanup_iam
-    rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml
+    rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env ./test-github.env .params2env.yaml
 
     echo -e "${GREEN}Cleanup completed${NC}"
 }
@@ -293,6 +293,7 @@ print_resource_info() {
     fi
     echo "   - /params2env-test/param1"
     echo "   - /params2env-test/param2"
+    echo "   - /params2env-test/special-* (values with \$, backticks, quotes and newlines)"
 
     echo
     echo -en "${WHITE}Do you want to proceed? [y/N] ${NC}"
@@ -307,8 +308,8 @@ run_cmd() {
     local cmd=$1
     local description=$2
 
-    echo -n "Running: $description"
-    echo "$cmd"
+    echo "Running: $description"
+    echo "  $cmd"
 
     if eval "$cmd"; then
         echo -e "${GREEN}✓ Success${NC}"
@@ -317,6 +318,127 @@ run_cmd() {
         echo -e "${RED}✗ Failed${NC}"
         return 1
     fi
+}
+
+# Like run_cmd, but runs its arguments directly, so values reach params2env unchanged
+run_args() {
+    local description=$1
+    shift
+
+    echo "Running: $description"
+    echo "  $*"
+
+    if "$@"; then
+        echo -e "${GREEN}✓ Success${NC}"
+        return 0
+    else
+        echo -e "${RED}✗ Failed${NC}"
+        return 1
+    fi
+}
+
+compare_value() {
+    local expected=$1
+    local actual=$2
+
+    if [ "$actual" = "$expected" ]; then
+        echo -e "${GREEN}✓ Success${NC}"
+        return 0
+    fi
+
+    echo -e "${RED}✗ Failed - value differs${NC}"
+    printf '  expected: %q\n' "$expected"
+    printf '  actual:   %q\n' "$actual"
+    return 1
+}
+
+# Evals env output in a subshell and prints the value of the variable NAME
+value_from_env_output() {
+    local output=$1
+    local name=$2
+    (
+        eval "$output"
+        printf '%s' "${!name}"
+    )
+}
+
+# Usage: check_env_read DESCRIPTION NAME EXPECTED READ_ARGS...
+check_env_read() {
+    local description=$1
+    local name=$2
+    local expected=$3
+    shift 3
+
+    echo "Running: $description"
+    echo "  $PARAMS2ENV read $*"
+
+    local output
+    if ! output=$("$PARAMS2ENV" read "$@"); then
+        echo -e "${RED}✗ Failed${NC}"
+        return 1
+    fi
+
+    local actual
+    actual=$(value_from_env_output "$output" "$name")
+    compare_value "$expected" "$actual"
+}
+
+# Usage: check_env_file_read DESCRIPTION FILE NAME EXPECTED READ_ARGS...
+check_env_file_read() {
+    local description=$1
+    local file=$2
+    local name=$3
+    local expected=$4
+    shift 4
+
+    echo "Running: $description"
+    echo "  $PARAMS2ENV read $* --file $file"
+
+    if ! "$PARAMS2ENV" read "$@" --file "$file"; then
+        echo -e "${RED}✗ Failed${NC}"
+        return 1
+    fi
+
+    local actual
+    actual=$(value_from_env_output "$(cat "$file")" "$name")
+    compare_value "$expected" "$actual"
+}
+
+# Usage: check_github_env_read DESCRIPTION FILE NAME EXPECTED READ_ARGS...
+# Expects NAME=value, or NAME<<ghadelimiter_..., the value and the delimiter for multi-line values.
+check_github_env_read() {
+    local description=$1
+    local file=$2
+    local name=$3
+    local expected=$4
+    shift 4
+
+    echo "Running: $description"
+    echo "  $PARAMS2ENV read $* --format github-env --file $file"
+
+    # github-env appends, so start with an empty file
+    rm -f "$file"
+    if ! "$PARAMS2ENV" read "$@" --format github-env --file "$file"; then
+        echo -e "${RED}✗ Failed${NC}"
+        return 1
+    fi
+
+    local content
+    content=$(cat "$file")
+
+    if [[ $expected != *$'\n'* ]]; then
+        compare_value "${name}=${expected}" "$content"
+        return
+    fi
+
+    local first_line=${content%%$'\n'*}
+    local delimiter=${first_line#"${name}<<"}
+    if [[ $delimiter != ghadelimiter_* ]]; then
+        echo -e "${RED}✗ Failed - no delimiter line for ${name}${NC}"
+        printf '  actual: %q\n' "$content"
+        return 1
+    fi
+    compare_value "${name}<<${delimiter}"$'\n'"${expected}"$'\n'"${delimiter}" "$content"
 }
 
 find_binary() {
@@ -476,32 +598,35 @@ echo -e "\n${GREEN}=== Testing String Parameters ===${NC}"
 run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, --value flag)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
-    "Read String parameter (with role)"
+check_env_read "Read String parameter (with role)" STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
 run_cmd "echo 'test-value-stdin' | $PARAMS2ENV create --path '/params2env-test/string-param-stdin' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, via stdin)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-stdin' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
-    "Read String parameter created via stdin"
+check_env_read "Read String parameter created via stdin" STRING_PARAM_STDIN 'test-value-stdin' \
+    --path /params2env-test/string-param-stdin --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
 run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param-no-role' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Create String parameter (without role)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-no-role' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (without role)"
+check_env_read "Read String parameter (without role)" STRING_PARAM_NO_ROLE 'test-value-1' \
+    --path /params2env-test/string-param-no-role --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --env 'TEST_STRING_PARAM' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (custom env name)"
+check_env_read "Read String parameter (custom env name)" TEST_STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --env TEST_STRING_PARAM --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --env-prefix 'TEST' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (with prefix)"
+check_env_read "Read String parameter (with prefix)" TEST_STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --env-prefix TEST --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --file './test-string.env' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (to file)"
+check_env_file_read "Read String parameter (to file)" ./test-string.env STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --region "${PRIMARY_REGION}"
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/string-param' --value 'test-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify String parameter"
+
+check_env_read "Read modified String parameter (replica Region)" STRING_PARAM 'test-value-2' \
+    --path /params2env-test/string-param --region "${SECONDARY_REGION}"
 
 echo -e "\n${GREEN}=== Testing SecureString Parameters (AWS Managed Key) ===${NC}"
 
@@ -511,40 +636,94 @@ run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-aws' --value '
 run_cmd "echo 'secure-stdin-value' | $PARAMS2ENV create --path '/params2env-test/secure-param-stdin' --type 'SecureString' --kms 'alias/aws/ssm' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Create SecureString parameter (AWS managed key, via stdin)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-stdin' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter created via stdin"
+check_env_read "Read SecureString parameter created via stdin" SECURE_PARAM_STDIN 'secure-stdin-value' \
+    --path /params2env-test/secure-param-stdin --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-aws' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter (default output)"
+check_env_read "Read SecureString parameter (default output)" SECURE_PARAM_AWS 'secure-value-1' \
+    --path /params2env-test/secure-param-aws --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-aws' --file './test-secure-aws.env' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter (to file)"
+check_env_file_read "Read SecureString parameter (to file)" ./test-secure-aws.env SECURE_PARAM_AWS 'secure-value-1' \
+    --path /params2env-test/secure-param-aws --region "${PRIMARY_REGION}"
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-aws' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (--value flag)"
 
+check_env_read "Read modified SecureString parameter (replica Region)" SECURE_PARAM_AWS 'secure-value-2' \
+    --path /params2env-test/secure-param-aws --region "${SECONDARY_REGION}"
+
 run_cmd "echo 'modified-via-stdin' | $PARAMS2ENV modify --path '/params2env-test/secure-param-stdin' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (via stdin)"
+
+check_env_read "Read SecureString parameter modified via stdin (replica Region)" SECURE_PARAM_STDIN 'modified-via-stdin' \
+    --path /params2env-test/secure-param-stdin --region "${SECONDARY_REGION}"
 
 if [ "$USE_CUSTOM_KMS" = true ]; then
     echo -e "\n${GREEN}=== Testing SecureString Parameters (Customer Managed Key) ===${NC}"
 
-    # One create per Region, so single-Region keys work too (no --replica)
-    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}'" \
+    # With the test role, so the KMS statement of the test policy is tested too.
+    # One create per Region, so single-Region keys work too (no --replica).
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
         "Create SecureString parameter (custom key, primary Region)"
 
-    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${SECONDARY_REGION}:${AWS_ACCOUNT_ID}:key/${REPLICA_KEY_ID}' --region '${SECONDARY_REGION}'" \
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${SECONDARY_REGION}:${AWS_ACCOUNT_ID}:key/${REPLICA_KEY_ID}' --region '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
         "Create SecureString parameter (custom key, secondary Region)"
 
-    run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}'" \
-        "Read SecureString parameter (default output)"
+    check_env_read "Read SecureString parameter (custom key)" SECURE_PARAM_CUSTOM 'secure-value-1' \
+        --path /params2env-test/secure-param-custom --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
-    run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-custom' --file './test-secure-custom.env' --region '${PRIMARY_REGION}'" \
-        "Read SecureString parameter (to file)"
+    check_env_file_read "Read SecureString parameter (custom key, to file)" ./test-secure-custom.env SECURE_PARAM_CUSTOM 'secure-value-1' \
+        --path /params2env-test/secure-param-custom --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
-    run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-custom' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Modify SecureString parameter"
+    run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-custom' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
+        "Modify SecureString parameter (custom key)"
+
+    check_env_read "Read modified SecureString parameter (custom key, replica Region)" SECURE_PARAM_CUSTOM 'secure-value-2' \
+        --path /params2env-test/secure-param-custom --region "${SECONDARY_REGION}" --role "${TEST_ROLE_ARN}"
 fi
+
+echo -e "\n${GREEN}=== Testing Special Values ===${NC}"
+
+# One parameter per value, read in both formats. No eval, so values reach params2env unchanged.
+special_names=(dollar backtick quotes multiline mixed)
+# shellcheck disable=SC2016 # the values must not expand
+special_values=(
+    'cost $HOME ${PATH} $(id)'
+    'run `id` now'
+    "it's \"quoted\""
+    $'line one\nline two\nline three'
+    $'all $HOME `id`\nit\'s "quoted"\n\\ end'
+)
+for i in "${!special_names[@]}"; do
+    special_path="/params2env-test/special-${special_names[$i]}"
+    special_value=${special_values[$i]}
+
+    run_args "Create SecureString parameter (${special_names[$i]})" \
+        "$PARAMS2ENV" create --path "$special_path" --value "$special_value" \
+        --type SecureString --kms alias/aws/ssm --region "${PRIMARY_REGION}"
+
+    check_env_read "Read ${special_names[$i]} value (env)" SPECIAL_VALUE "$special_value" \
+        --path "$special_path" --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+
+    check_github_env_read "Read ${special_names[$i]} value (github-env)" ./test-github.env SPECIAL_VALUE "$special_value" \
+        --path "$special_path" --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+done
+
+# printf adds one trailing newline, which create removes from piped input (C1)
+multiline_value=${special_values[3]}
+echo "Running: Create SecureString parameter (multiline, via stdin)"
+if printf '%s\n' "$multiline_value" | "$PARAMS2ENV" create --path /params2env-test/special-stdin \
+    --type SecureString --kms alias/aws/ssm --region "${PRIMARY_REGION}"; then
+    echo -e "${GREEN}✓ Success${NC}"
+else
+    echo -e "${RED}✗ Failed${NC}"
+    exit 1
+fi
+
+check_env_read "Read multiline value created via stdin (env)" SPECIAL_VALUE "$multiline_value" \
+    --path /params2env-test/special-stdin --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+
+check_github_env_read "Read multiline value created via stdin (github-env)" ./test-github.env SPECIAL_VALUE "$multiline_value" \
+    --path /params2env-test/special-stdin --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
 
 echo -e "\n${GREEN}=== Testing Configuration File ===${NC}"
 
@@ -570,11 +749,11 @@ run_cmd "$PARAMS2ENV create --path '/params2env-test/param1' --value 'config-val
 run_cmd "$PARAMS2ENV create --path '/params2env-test/param2' --value 'config-value-2' --type 'String'" \
     "Create second parameter from config"
 
-run_cmd "$PARAMS2ENV read" \
-    "Read all parameters from config"
+check_env_read "Read all parameters from config (first)" PARAM_ONE 'config-value-1'
+check_env_read "Read all parameters from config (second)" PARAM_TWO 'config-value-2'
 
-run_cmd "$PARAMS2ENV read --file './test-config.env'" \
-    "Read all parameters to file"
+check_env_file_read "Read all parameters to file (first)" ./test-config.env PARAM_ONE 'config-value-1'
+check_env_file_read "Read all parameters to file (second)" ./test-config.env PARAM_TWO 'config-value-2'
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/param1' --value 'config-value-1-modified'" \
     "Modify first parameter"
@@ -586,8 +765,8 @@ run_cmd_expect_fail() {
     local cmd=$1
     local description=$2
 
-    echo -n "Running: $description"
-    echo "$cmd"
+    echo "Running: $description"
+    echo "  $cmd"
 
     if eval "$cmd" >/dev/null 2>&1; then
         echo -e "${RED}✗ Failed - should have failed but succeeded${NC}"
@@ -634,13 +813,6 @@ run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/invalid-kms-tes
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/invalid-region-test' --value 'test' --type 'String' --region 'invalid-region-123'" \
     "Create parameter with invalid region (should fail)"
 
-special_chars_value='value with special chars: !@#$%^&*(){}[]|\:;"<>?,./'
-run_cmd "$PARAMS2ENV create --path '/params2env-test/special-chars' --value '$special_chars_value' --type 'String' --region '${PRIMARY_REGION}'" \
-    "Create parameter with special characters"
-
-run_cmd "$PARAMS2ENV read --path '/params2env-test/special-chars' --region '${PRIMARY_REGION}'" \
-    "Read parameter with special characters"
-
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/empty-value' --value '' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with empty value (should fail)"
 
@@ -650,13 +822,19 @@ run_cmd_expect_fail "$PARAMS2ENV create --path '$long_param_name' --value 'test'
 
 echo -e "\n${GREEN}=== Testing Delete ===${NC}"
 
-for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2" "/params2env-test/special-chars"; do
+for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2"; do
     run_cmd "$PARAMS2ENV delete --path '$param' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
         "Delete parameter: $param" || true
 done
 
+# Special values exist only in the primary Region
+for name in "${special_names[@]}" stdin; do
+    run_cmd "$PARAMS2ENV delete --path '/params2env-test/special-${name}' --region '${PRIMARY_REGION}'" \
+        "Delete parameter: /params2env-test/special-${name}" || true
+done
+
 if [ "$USE_CUSTOM_KMS" = true ]; then
-    run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
+    run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
         "Delete SecureString parameter (custom key)" || true
 fi
 

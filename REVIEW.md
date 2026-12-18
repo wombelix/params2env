@@ -840,7 +840,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.3
+Next step: 8.3b
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -894,7 +894,8 @@ Next step: 8.3
 | 8.2 | G4, G5, G6 | done | G4 removed four functions, the fifth went in 8.1. Key IDs must be a UUID or `mrk-` ID, because the script builds key ARNs from them. The KMS statement lists the two given keys and exists only with custom keys. No `alias/aws/ssm` entry: the SSM docs say access to the `aws/ssm` key cannot be controlled by IAM, and its key policy allows all principals in the account. The root fallback for IAM Identity Center roles is documented in a comment and printed when it applies. |
 | 8.2b | G (length) | done | Added on request. Script from 709 to 636 lines, 495 without blank and comment lines. New `list_test_params`. `cleanup_existing_resources` merged into `check_existing_resources`, its only caller. `IAM_RESOURCES_CREATED` removed: `cleanup_iam` ignores missing resources. `cleanup` runs once, also at the end of a successful run. New `TEST_ROLE_ARN` and `TEST_POLICY_ARN`. Stricter trust policy for IAM Identity Center roles (approved): account principal plus `ArnLike` on `aws:PrincipalArn` with the `aws-reserved/sso.amazonaws.com/` path, as in the IAM Identity Center docs. The KMS statement stays. Split decided after 8.3. |
 | 8.2c | G (clean start) | done | Added on request. `check_existing_resources` also lists the test role and policy, and `create_iam_*` no longer reuse them. Declining the cleanup now exits: otherwise the `EXIT` trap would delete the resources the user chose to keep. The config file is written at the start of the config tests. Before, every test ran with its role and `TEST_` prefix. The run stops if `~/.params2env.yaml` or `./.params2env.yaml` exists. |
-| 8.3 | G7 | todo | |
+| 8.3 | G7 | done | New `check_env_read`, `check_env_file_read` and `check_github_env_read` compare the read value, and `run_args` runs a command without `eval`. Reads after each modify check the replica Region. New section "Testing Special Values": five values with `$`, backticks, quotes and newlines, plus one multi-line value through stdin, each read in both formats. The old special chars test is merged into it. Custom key tests use the test role (approved). `run_cmd` prints the command on its own line. Script now 843 lines, 654 without blank and comment lines, more than the estimate of 560. |
+| 8.3b | G (split) | todo | Split the script, it is above 500 lines without blank and comment lines. Move only. |
 | 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role is trusted through the account with an `ArnLike` condition (8.2b). |
 | 8.5 | E5, release | todo | |
 | X.3 | X9 | todo | |
