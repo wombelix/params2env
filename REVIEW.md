@@ -689,8 +689,10 @@ No decision is open.
 
 ## Breaking changes for users
 
-These fixes change behavior. They need changelog entries and a major
-or minor version bump by your release rules.
+These fixes change behavior. Each one gets a `BREAKING CHANGE:`
+footer in the commit that made it (step 8.5). `cz bump` reads the
+footers, bumps to `1.0.0` and lists them in `CHANGELOG.md`, which
+only `cz` writes (decided on 2026-12-18).
 
 * A1: `env` output uses single quotes instead of double quotes.
 * A4: derived names change, `DB-PASSWORD` becomes `DB_PASSWORD`.
@@ -703,7 +705,29 @@ or minor version bump by your release rules.
 * C1: piped input is read completely, not only the first line.
 * C5: a single-Region KMS ID with `--replica` fails before any write.
 * C5 (8.4b): an alias ARN with `--replica` gets the replica Region.
+* A5: mask commands are printed only inside GitHub Actions.
+* A6: logs and status lines go to stderr instead of stdout.
 * E1: building from source needs Go 1.27.5.
+
+Footers for step 8.5. Hashes are from before the rebase, the
+subjects stay the same.
+
+| Commit | Footer text after `BREAKING CHANGE:` |
+| ------ | ------------------------------------ |
+| `151c949` build(go): require go 1.27.5 | Building from source needs Go 1.27.5 or later. |
+| `00c8b3e` fix(read): quote env output with POSIX single quotes | The env format quotes values in single quotes instead of double quotes. |
+| `0653310` fix(read): map and validate environment variable names | Derived names replace `-` and `.` with `_`, for example `DB-PASSWORD` becomes `DB_PASSWORD`. A name that is no valid shell variable name is an error. |
+| `99b8f72` fix(read): write logs and status lines to stderr | Logs and status lines go to stderr instead of stdout. |
+| `b754f92` fix(read): print mask commands only inside GitHub Actions | The github-env format prints `::add-mask::` commands only when `GITHUB_ACTIONS` is `true`. |
+| `65e4be6` fix(read): overwrite env output file instead of appending | `--file` with the env format overwrites the file instead of appending to it. |
+| `0821c8b` fix(read): merge config before batch and single read | Batch read now uses the config `role` and `file` and the `--region` flag. |
+| `68a6ed3` fix(read): apply env prefix only to names derived from the path | `--env` and the config `env` name no longer get the env prefix. |
+| `bb8bd5a` refactor(config): remove unused prefix and output fields | The config keys `prefix` and `output` and the per-param `output` key are removed. |
+| `9c361e7` fix(config): reject unknown keys in config files | Unknown keys in a config file are an error. |
+| `9f898f8` fix(cmd): reject stray arguments and unknown log levels | Positional arguments and unknown `--loglevel` values are an error. |
+| `90eeefd` fix(cmd): read all of piped stdin in create and modify | create and modify read all of piped stdin, not only the first line. One trailing newline is removed. |
+| `db104d5` fix(validation): accept eusc, multi-Region keys and flat names | create with `--replica` and a single-Region KMS key ID or ARN fails before any write. |
+| `ba68425` fix(create): use the replica Region in a KMS alias ARN with --replica | create with `--replica` and a KMS alias ARN uses the alias ARN of the replica Region. |
 
 Before the release, check the `.params2env.yaml` of every repo that
 uses the `load-ssm-secrets` action against B1, B4 and B6.
@@ -805,9 +829,24 @@ One step per group, each with the tests still passing.
      removed, never reused. The config file is written only for the
      config tests. Existing config files stop the run.
 3. G7: value checks in the script.
-4. H1 to H5, C7: README. Changelog with the breaking changes.
-5. Publish a release (fixes E5), then work through the deferred
-   tasks.
+4. H1 to H5, C7: README.
+5. Flag the breaking changes. Reword the commits in
+   [Breaking changes](#breaking-changes-for-users) with
+   `git rebase -i origin/main` and add the footers. Check with
+   `cz bump --dry-run`, which must show `1.0.0` and every footer.
+   Then `git push --force-with-lease`.
+6. Check PR #1 on GitHub: the pre-commit job with its Docker hooks,
+   the ARM64 job, and that the action rejects a bad `version` input
+   (first part of deferred task 2).
+7. Consumers (deferred task 4). The action installs the latest
+   release by default and consumers use it from `main`, so the
+   release reaches them at once. Fix their configs or pin
+   `version:` before the release.
+8. Merge PR #1 and keep the commits: rebase merge or fast-forward,
+   no squash. A squash merge leaves `cz` one message to read.
+9. Release on `main` with `task release` (fixes E5). Then set the
+   action examples in the README to the new tag. Then deferred
+   tasks 2 (attestation, Renovate), 3 and 5.
 
 ### Track X: build-helper-scripts
 
@@ -903,7 +942,11 @@ Next step: 8.5
 | 8.3f | C2 | done | New section "Testing Description": create a String with `--description`, modify it without one, and compare the stored description. New `param_description` in `checks.sh`. Since 5.2, modify does not send an empty description, so the test checks that the description stays. Deferred task 1 closes after an AWS run passes. |
 | 8.4 | H1-H5, C7 | done | Action examples now pin `@v0.6.0`, the first tag with `action.yml` (approved). The `--kms` row and a section on KMS keys with `--replica` follow C5 (added on request). The `github-env` text follows A5, the naming and output text follow A1, A4, A7 and B3, and the config reference follows B4 and B6. Makefile section replaced by the Taskfile tasks. The Integration Tests section follows 8.1 to 8.3f. The modify text says type, KMS key and description stay (8.3e, 8.3f). The changelog with the breaking changes moves to 8.5 (approved). README now 519 lines, a little above the 500 line aim for docs. |
 | 8.4b | C5 (alias ARN) | done | Added on request. `getReplicaKMSKeyID` returned an alias ARN unchanged, so the replica Region got the alias ARN of the primary Region. An alias exists per account and Region (KMS developer guide, "Aliases in AWS KMS"). An alias ARN now gets the replica Region, like a `mrk-` key ARN. Test case `alias_arn` updated. README sentence added. Not verified: that SSM rejects a key ARN of another Region, the PutParameter reference does not say. Add to the breaking changes in 8.5. |
-| 8.5 | E5, release | todo | Add the list from "Breaking changes for users" to `CHANGELOG.md` after `cz bump` (moved from 8.4). |
+| 8.5 | breaking footers | todo | Done by the user: reword and force-push (approved). Version `1.0.0` (approved). A5 and A6 added to the breaking changes (approved). |
+| 8.6 | deferred 2 (PR part) | todo | |
+| 8.7 | deferred 4 | todo | |
+| 8.8 | merge | todo | |
+| 8.9 | E5, release | todo | Release tag of build-helper-scripts (X.4) comes after this step. |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
 | X.5 | X10, X11 | todo | |
