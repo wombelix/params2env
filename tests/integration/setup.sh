@@ -303,6 +303,7 @@ print_resource_info() {
     fi
     echo "   - /params2env-test/param1"
     echo "   - /params2env-test/param2"
+    echo "   - /params2env-test/description-param"
     echo "   - /params2env-test/special-* (values with \$, backticks, quotes and newlines)"
 
     echo

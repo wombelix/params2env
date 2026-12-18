@@ -160,6 +160,20 @@ if [ "$USE_CUSTOM_KMS" = true ]; then
         --path /params2env-test/secure-param-custom --region "${SECONDARY_REGION}" --role "${TEST_ROLE_ARN}"
 fi
 
+echo -e "\n${GREEN}=== Testing Description ===${NC}"
+
+# C2: modify without --description must keep the stored description
+run_args "Create String parameter with description" \
+    "$PARAMS2ENV" create --path /params2env-test/description-param --value 'value-1' \
+    --type String --description 'params2env test description' --region "${PRIMARY_REGION}"
+
+run_args "Modify String parameter without description" \
+    "$PARAMS2ENV" modify --path /params2env-test/description-param --value 'value-2' --region "${PRIMARY_REGION}"
+
+echo "Running: Modify keeps the description"
+compare_value 'params2env test description' \
+    "$(param_description /params2env-test/description-param "${PRIMARY_REGION}")"
+
 echo -e "\n${GREEN}=== Testing Special Values ===${NC}"
 
 # One parameter per value, read in both formats. No eval, so values reach params2env unchanged.
@@ -294,11 +308,14 @@ for param in "/params2env-test/string-param" "/params2env-test/string-param-stdi
         "Delete parameter: $param"
 done
 
-# Special values exist only in the primary Region
+# The special values and the description parameter exist only in the primary Region
 for name in "${special_names[@]}" stdin; do
     run_cmd "$PARAMS2ENV delete --path '/params2env-test/special-${name}' --region '${PRIMARY_REGION}'" \
         "Delete parameter: /params2env-test/special-${name}"
 done
+
+run_cmd "$PARAMS2ENV delete --path '/params2env-test/description-param' --region '${PRIMARY_REGION}'" \
+    "Delete parameter: /params2env-test/description-param"
 
 if [ "$USE_CUSTOM_KMS" = true ]; then
     run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \

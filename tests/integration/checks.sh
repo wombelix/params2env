@@ -152,6 +152,15 @@ param_type_and_key() {
         --query 'Parameters[0].[Type,KeyId]' --output text --no-cli-pager
 }
 
+# Prints the stored description of a parameter
+param_description() {
+    local path=$1
+    local region=$2
+    aws ssm describe-parameters --region "$region" \
+        --parameter-filters "Key=Name,Values=${path}" \
+        --query 'Parameters[0].Description' --output text --no-cli-pager
+}
+
 # Usage: check_type_and_key DESCRIPTION EXPECTED PATH REGION
 # EXPECTED is the output of param_type_and_key from before the change.
 check_type_and_key() {
