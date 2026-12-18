@@ -892,8 +892,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: none. All plan steps are done or skipped. Deferred
-tasks 6 and later stay open.
+Next step: R.2
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -976,6 +975,8 @@ tasks 6 and later stay open.
 | T.3 | T4 | done | Same rules as build-helper-scripts without the params2env parts, automerge for minor, patch and digest included. Validator hook enabled at 45.43.0. |
 | T.4 | T1 | skipped | Taskfile.yml no longer exists, nothing to delete. |
 | T.5 | T5 | done | No routine, repos are synced by hand as decided. A sync skill in tpl was discussed and put off: repos made from tpl would all get a copy they do not need. Revisit later. |
+| R.1 | git-repo-mgmt (Renovate) | done | Added on request. New `pre-commit.yml` for pull requests, with OpenTofu 1.11.2 and TFLint v0.66.0 set up first for the `tofu_fmt` and `tofu_tflint` hooks. tflint passes without `tofu init` on a copy without `.terraform`. Proof on GitHub needs a pull request. |
+| R.2 | git-repo-mgmt (Renovate) | todo | Added on request. Renovate config without automerge for now, because a push to main runs `tofu apply`. Check the provider lookups against the OpenTofu registry with a dry-run. |
 
 Deferred tasks: 1 to 5 done, all others open. Mark each one here when done.
 
