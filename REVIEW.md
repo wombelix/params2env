@@ -880,7 +880,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.6
+Next step: 8.7
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -944,7 +944,7 @@ Next step: 8.6
 | 8.4b | C5 (alias ARN) | done | Added on request. `getReplicaKMSKeyID` returned an alias ARN unchanged, so the replica Region got the alias ARN of the primary Region. An alias exists per account and Region (KMS developer guide, "Aliases in AWS KMS"). An alias ARN now gets the replica Region, like a `mrk-` key ARN. Test case `alias_arn` updated. README sentence added. Not verified: that SSM rejects a key ARN of another Region, the PutParameter reference does not say. Add to the breaking changes in 8.5. |
 | 8.5 | breaking footers | done | Version `1.0.0` and A5, A6 as breaking (approved). Instead of 14 manual rewords (approved): `git filter-branch --msg-filter` with a script that reads the footer table, run on `origin/main..review`. Trees before and after are identical, 14 footers, `cz bump --dry-run` shows `0.6.0 → 1.0.0` and all 14 under `BREAKING CHANGE`. Pushed by the user with `--force-with-lease`. |
 | 8.5b | F6 (version) | done | Added on request. `FIRST_ATTESTED` in `action.yml` from `0.7.0` to `1.0.0`, because the next release is `1.0.0`. The check gave the same result before, only the number and comment were inexact. |
-| 8.6 | deferred 2 (PR part) | todo | |
+| 8.6 | deferred 2 (PR part) | done | Checked on PR #1. Run 50285454190: the pre-commit job passes, with the Docker hooks `markdownlint-cli2-docker` and `actionlint-docker`. Run 50285454441: the ARM64 job runs on `ubuntu-26.04-arm` (`Linux / ARM64`) and installs 0.6.0. Run 50287062486 passes for `f4b3a0a`. Run 50287421942 (one-time, temporary branch `tmp-bad-version`, deleted): `version: "1.0"` fails in both jobs with `Invalid version '1.0'`. The X64 job shows `cancelled`, because fail-fast stopped it after the error. |
 | 8.7 | deferred 4 | todo | |
 | 8.8 | merge | todo | |
 | 8.9 | E5, release | todo | Release tag of build-helper-scripts (X.4) comes after this step. |
@@ -958,8 +958,8 @@ Next step: 8.6
 | T.4 | T1 | todo | |
 | T.5 | T5 | todo | |
 
-Deferred tasks: 1 done, all others open. Mark each one here when
-done.
+Deferred tasks: 1 done, 2 partly done (PR part, 8.6), all others
+open. Mark each one here when done.
 
 ## Deferred tasks
 
@@ -990,6 +990,10 @@ These could not be done in the review environment.
    Enable the Renovate app for this repo and check that the
    onboarding run reads `renovate.json5` and finds the Go modules,
    actions and pre-commit hooks (E4).
+
+   PR part done in 8.6: the pre-commit job with its Docker hooks, the
+   ARM64 job and the bad `version` input pass. Attestation, the caller
+   token and Renovate stay open until after the release.
 3. **Mirror run after the release.** The mirror workflow reads a
    multi-line SSH key through `github-env` (A3). Check one mirror run
    in any repo right after the release.
