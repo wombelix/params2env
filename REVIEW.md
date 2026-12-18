@@ -978,6 +978,7 @@ tasks 6 and later stay open.
 | T.5 | T5 | done | No routine, repos are synced by hand as decided. A sync skill in tpl was discussed and put off: repos made from tpl would all get a copy they do not need. Revisit later. |
 | R.1 | git-repo-mgmt (Renovate) | done | Added on request. New `pre-commit.yml` for pull requests, with OpenTofu 1.11.2 and TFLint v0.66.0 set up first for the `tofu_fmt` and `tofu_tflint` hooks. tflint passes without `tofu init` on a copy without `.terraform`. Proof on GitHub needs a pull request. |
 | R.2 | git-repo-mgmt (Renovate) | done | Added on request. Renovate config without automerge, because a push to main runs `tofu apply`. Same params2env regex manager and group as build-helper-scripts. Validator hook enabled. Dry-run: providers are looked up on `registry.opentofu.org`, the unpinned actions in `opentofu.yml` get pin and major PRs, as decided. Lock file hashes are written only on GitHub, check them on the first provider PR. |
+| R.3 | git-repo-mgmt (Renovate) | done | Added on request. 17 open Renovate PRs, 10 of them start `tofu apply`. Grouping rules for pre-commit hooks, GitHub Actions and non-major providers. Dry-run: 5 branches, majors stay separate (actions, gitlab v19). |
 
 Deferred tasks: 1 to 5 done, all others open. Mark each one here when done.
 
