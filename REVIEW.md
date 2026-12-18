@@ -892,7 +892,8 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: T.4
+Next step: none. All plan steps are done or skipped. Deferred
+tasks 6 and later stay open.
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -973,8 +974,8 @@ Next step: T.4
 | T.1 | T3 | done | Same hook and argument as D7. The rev stays at v2.15.0. |
 | T.2 | T2 | done | Same as build-helper-scripts `pre-commit.yml`, but the action at `@main`. Repos that enable the Go hooks also need `actions/setup-go`, as in params2env. Proof on GitHub needs a pull request in a repo made from tpl. |
 | T.3 | T4 | done | Same rules as build-helper-scripts without the params2env parts, automerge for minor, patch and digest included. Validator hook enabled at 45.43.0. |
-| T.4 | T1 | todo | |
-| T.5 | T5 | todo | |
+| T.4 | T1 | skipped | Taskfile.yml no longer exists, nothing to delete. |
+| T.5 | T5 | done | No routine, repos are synced by hand as decided. A sync skill in tpl was discussed and put off: repos made from tpl would all get a copy they do not need. Revisit later. |
 
 Deferred tasks: 1 to 5 done, all others open. Mark each one here when done.
 
