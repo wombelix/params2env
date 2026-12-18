@@ -900,7 +900,7 @@ Next step: 8.4
 | 8.3d | G (safety) | done | Added on request. The error test for an invalid path used `invalid-path-no-slash`, which is a valid flat name since C9 (5.3), so it created a parameter outside `/params2env-test/` that no cleanup removes. It now uses `params2env-test/no-leading-slash`, which params2env rejects before any AWS call (checked with the binary). A set `AWS_ACCOUNT_ID` must match the account of the current credentials, otherwise the run stops. The tasks set it, because `ASSUME_YES` skips the prompt that showed the resources. The 12-digit check went away, the comparison covers it. |
 | 8.3e | G (AWS run fixes) | done | First AWS run of `task integration:all` on 2026-12-18: all value checks passed in both runs, `ArnLike` trust and the scoped KMS statement work. The six `special-*` deletes failed, because the config file with `replica:` still existed, and `\|\| true` hid it. The config file is now removed after the config tests, and delete failures end the run. New `param_type_and_key` and `check_type_and_key` in `checks.sh` compare type and KMS key ID before and after modify, in both Regions. Deferred task 1: A1 to A3 answered (values survive unchanged), the modify question is answered by the next run, C2 stays open. |
 | 8.3f | C2 | done | New section "Testing Description": create a String with `--description`, modify it without one, and compare the stored description. New `param_description` in `checks.sh`. Since 5.2, modify does not send an empty description, so the test checks that the description stays. Deferred task 1 closes after an AWS run passes. |
-| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role is trusted through the account with an `ArnLike` condition (8.2b). |
+| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). H1: there is no Makefile, document the Taskfile tasks (`build`, `test`, `test-race`, `lint`, `vuln`, `check`, `clean`). Rewrite the "Integration Tests" section to match 8.1 to 8.3f: (1) the script creates no KMS keys and costs nothing extra (8.1); (2) `PRIMARY_REGION` and `SECONDARY_REGION` are required; (3) `AWS_ACCOUNT_ID` is optional, it is read from `aws sts get-caller-identity`, and if set it must match the credentials or the run stops (8.3c, 8.3d); (4) `AWS_IAM_PRINCIPAL` is optional, an assumed-role session ARN is turned into its role ARN, and an IAM Identity Center role is trusted through the account root with an `ArnLike` condition on `aws:PrincipalArn` (8.2b); (5) `PRIMARY_KEY_ID` and `REPLICA_KEY_ID` are optional, both or none, plain key IDs (UUID or `mrk-...`), not ARNs or aliases, and for a multi-Region key both have the same value (8.2, 8.3c); (6) `ASSUME_YES=true` skips all prompts (8.3c); (7) the run stops if `~/.params2env.yaml` or `./.params2env.yaml` exists (8.2c); (8) it needs the AWS CLI and `jq`; (9) it creates the role `params2env-test-role`, the policy `params2env-test-policy` (SSM scoped to `/params2env-test/*`, KMS only on the given keys) and parameters under `/params2env-test/` in both Regions, removes leftovers at the start and everything at the end; (10) tasks `integration`, `integration:custom-key` and `integration:all` run it with the maintainer account defaults, and values set in the shell win over the task `env` (Task docs, environment guide). Replace the example with the minimal exports and the task commands. |
 | 8.5 | E5, release | todo | |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
@@ -912,8 +912,8 @@ Next step: 8.4
 | T.4 | T1 | todo | |
 | T.5 | T5 | todo | |
 
-Deferred tasks: 1 partly done (C2 open), all others open. Mark each
-one here when done.
+Deferred tasks: 1 done, all others open. Mark each one here when
+done.
 
 ## Deferred tasks
 
@@ -929,9 +929,10 @@ These could not be done in the review environment.
    * A1 to A3: do values with `$`, backticks, quotes and newlines
      survive create, read, `eval` and a `GITHUB_ENV` file unchanged?
 
-   Run on 2026-12-18 with `task integration:all`: A1 to A3 pass, and
-   modify keeps the type and the KMS key ID in both Regions, with
-   `aws/ssm` and a multi-Region key. C2 is still open.
+   Done. Runs on 2026-12-18 with `task integration:all` answer all
+   three: A1 to A3 pass, modify keeps the type and the KMS key ID in
+   both Regions, with `aws/ssm` and a multi-Region key, and modify
+   without `--description` keeps the stored description (C2, 8.3f).
 2. **GitHub run of the workflows.** After phases 1 and 6, check on
    GitHub that the pre-commit job works with its Docker hooks, the
    ARM64 job runs on an ARM runner, the action rejects a bad
