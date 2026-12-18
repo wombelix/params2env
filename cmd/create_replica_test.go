@@ -52,7 +52,7 @@ func TestGetReplicaKMSKeyID(t *testing.T) {
 			name:     "alias_arn",
 			kmsKeyID: "arn:aws:kms:us-east-1:123456789012:alias/my-key",
 			region:   "us-west-2",
-			expected: "arn:aws:kms:us-east-1:123456789012:alias/my-key",
+			expected: "arn:aws:kms:us-west-2:123456789012:alias/my-key",
 		},
 		{
 			name:        "single_region_key_id",

@@ -269,8 +269,8 @@ func createInReplicaRegion(ctx context.Context, replicaKMSKeyID *string) error {
 }
 
 // getReplicaKMSKeyID returns the KMS key to use in the replica Region.
-// Aliases, alias ARNs and multi-Region key IDs are returned unchanged.
-// A multi-Region key ARN gets the replica Region.
+// Aliases and multi-Region key IDs are returned unchanged.
+// An alias ARN or a multi-Region key ARN gets the replica Region.
 // Single-Region keys exist in one Region only, so they return an error.
 // The key format was already checked by validation.ValidateKMSKey.
 func getReplicaKMSKeyID(kmsKeyID, replicaRegion string) (*string, error) {
@@ -289,11 +289,11 @@ func getReplicaKMSKeyID(kmsKeyID, replicaRegion string) (*string, error) {
 		return nil, fmt.Errorf("invalid KMS ARN format: %s", kmsKeyID)
 	}
 
+	// An alias exists per Region, so the replica Region needs its own alias ARN.
 	resource := arnParts[5]
-	if strings.HasPrefix(resource, "alias/") {
-		return &kmsKeyID, nil
-	}
-	if !strings.HasPrefix(resource, "key/mrk-") {
+	isAlias := strings.HasPrefix(resource, "alias/")
+	isMultiRegionKey := strings.HasPrefix(resource, "key/mrk-")
+	if !isAlias && !isMultiRegionKey {
 		return nil, singleRegionErr
 	}
 

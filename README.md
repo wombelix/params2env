@@ -239,9 +239,9 @@ list. Use stdin or the prompt for secrets.
 
 **KMS key with `--replica`:** the key must exist in both Regions.
 Use an alias that exists in both Regions or a multi-Region key
-(`mrk-` ID or ARN). The Region of a multi-Region key ARN is
-replaced with the replica Region. A single-Region key ID or ARN
-fails before any write.
+(`mrk-` ID or ARN). The Region of an alias ARN or a
+multi-Region key ARN is replaced with the replica Region.
+A single-Region key ID or ARN fails before any write.
 
 Example:
 

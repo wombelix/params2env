@@ -702,6 +702,7 @@ or minor version bump by your release rules.
 * B7, B9: stray arguments and unknown log levels become errors.
 * C1: piped input is read completely, not only the first line.
 * C5: a single-Region KMS ID with `--replica` fails before any write.
+* C5 (8.4b): an alias ARN with `--replica` gets the replica Region.
 * E1: building from source needs Go 1.27.5.
 
 Before the release, check the `.params2env.yaml` of every repo that
@@ -901,6 +902,7 @@ Next step: 8.5
 | 8.3e | G (AWS run fixes) | done | First AWS run of `task integration:all` on 2026-12-18: all value checks passed in both runs, `ArnLike` trust and the scoped KMS statement work. The six `special-*` deletes failed, because the config file with `replica:` still existed, and `\|\| true` hid it. The config file is now removed after the config tests, and delete failures end the run. New `param_type_and_key` and `check_type_and_key` in `checks.sh` compare type and KMS key ID before and after modify, in both Regions. Deferred task 1: A1 to A3 answered (values survive unchanged), the modify question is answered by the next run, C2 stays open. |
 | 8.3f | C2 | done | New section "Testing Description": create a String with `--description`, modify it without one, and compare the stored description. New `param_description` in `checks.sh`. Since 5.2, modify does not send an empty description, so the test checks that the description stays. Deferred task 1 closes after an AWS run passes. |
 | 8.4 | H1-H5, C7 | done | Action examples now pin `@v0.6.0`, the first tag with `action.yml` (approved). The `--kms` row and a section on KMS keys with `--replica` follow C5 (added on request). The `github-env` text follows A5, the naming and output text follow A1, A4, A7 and B3, and the config reference follows B4 and B6. Makefile section replaced by the Taskfile tasks. The Integration Tests section follows 8.1 to 8.3f. The modify text says type, KMS key and description stay (8.3e, 8.3f). The changelog with the breaking changes moves to 8.5 (approved). README now 519 lines, a little above the 500 line aim for docs. |
+| 8.4b | C5 (alias ARN) | done | Added on request. `getReplicaKMSKeyID` returned an alias ARN unchanged, so the replica Region got the alias ARN of the primary Region. An alias exists per account and Region (KMS developer guide, "Aliases in AWS KMS"). An alias ARN now gets the replica Region, like a `mrk-` key ARN. Test case `alias_arn` updated. README sentence added. Not verified: that SSM rejects a key ARN of another Region, the PutParameter reference does not say. Add to the breaking changes in 8.5. |
 | 8.5 | E5, release | todo | Add the list from "Breaking changes for users" to `CHANGELOG.md` after `cz bump` (moved from 8.4). |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
