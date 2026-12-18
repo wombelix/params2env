@@ -892,7 +892,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: X.7
+Next step: T.1
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -969,7 +969,7 @@ Next step: X.7
 | X.5b | X10 (workflow) | done | New `pre-commit.yml` runs the action by local path, so a pull request tests its own version. Same checkout pin as params2env `ci.yml`. Proof on GitHub needs the first pull request. |
 | X.5c | X10 (docs) | done | README sections for the three actions, the mirror workflow and both scripts. Inputs and defaults taken from the action and workflow files, examples from the callers. |
 | X.6 | X4 | done | Added in 8.7a: set `version:` on each use, and pin git-repo-mgmt `opentofu.yml:52` too. params2env pinned to `v1.0.0` (`930f500`) with `version: "1.0.0"` in `mirror.yml`, `load-ssm-secrets` and git-repo-mgmt `opentofu.yml`. checkout `v7.0.1` and configure-aws-credentials `v6.3.3` SHA pins in build-helper-scripts. A scan of the 44 non-archived repos on GitHub found no other direct `wombelix/params2env@` use. k3s-xlii-cc is archived and stays on `main`. |
-| X.7 | X4 (Renovate) | todo | Added on request: Renovate with automerge in build-helper-scripts. |
+| X.7 | X4 (Renovate) | done | Added on request: Renovate with automerge in build-helper-scripts. New `renovate.json5` like params2env, plus automerge for minor, patch and digest as in k8s-mgmt, plus a regex manager for the `version` input of the params2env action, grouped with the action pin. Validator hook enabled. Renovate dry-run (local platform, on a copy without `.git`): no pin for `build-helper-scripts@main`, both `version` inputs found. With params2env set back to v0.6.0, the pin and both inputs move to v1.0.0 in one branch. Automerge and app access need proof on GitHub with the first Renovate PR. |
 | T.1 | T3 | todo | |
 | T.2 | T2 | todo | |
 | T.3 | T4 | todo | |
