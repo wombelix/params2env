@@ -17,6 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 * [Installation](#installation)
   * [GitHub Action](#github-action)
   * [Go Install](#go-install)
+  * [Verify a release](#verify-a-release)
 * [Shell Completion](#shell-completion)
 * [CLI](#cli)
   * [Technical details](#technical-details)
@@ -68,6 +69,20 @@ Or install via Go:
 
 ```bash
 go install github.com/wombelix/params2env@latest
+```
+
+### Verify a release
+
+Releases from 1.0.0 on have a build attestation. The GitHub Action
+verifies the checksum and the attestation before it installs the
+binary. For older releases it verifies only the checksum.
+
+To verify a downloaded archive yourself:
+
+```bash
+gh attestation verify params2env_1.0.0_linux_amd64.tar.gz \
+  --repo wombelix/params2env \
+  --signer-workflow wombelix/params2env/.github/workflows/release.yml
 ```
 
 ## Shell Completion
