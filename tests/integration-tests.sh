@@ -146,27 +146,55 @@ cleanup() {
 
 trap cleanup EXIT
 
+iam_role_exists() {
+    aws iam get-role --role-name params2env-test-role >/dev/null 2>&1
+}
+
+iam_policy_exists() {
+    aws iam get-policy --policy-arn "${TEST_POLICY_ARN}" >/dev/null 2>&1
+}
+
+# Old resources may hold an old trust policy or KMS statement, so the run starts clean
 check_existing_resources() {
     local primary_params
     primary_params=$(list_test_params "${PRIMARY_REGION}")
     local secondary_params
     secondary_params=$(list_test_params "${SECONDARY_REGION}")
+    local role_exists=false
+    if iam_role_exists; then
+        role_exists=true
+    fi
+    local policy_exists=false
+    if iam_policy_exists; then
+        policy_exists=true
+    fi
 
-    if [ -z "$primary_params" ] && [ -z "$secondary_params" ]; then
+    if [ -z "$primary_params" ] && [ -z "$secondary_params" ] && [ "$role_exists" = false ] && [ "$policy_exists" = false ]; then
         return 0
     fi
 
-    echo -e "\n${YELLOW}Found existing test parameters:${NC}"
-    echo "${PRIMARY_REGION}:"
-    echo "$primary_params"
-    echo "${SECONDARY_REGION}:"
-    echo "$secondary_params"
+    echo -e "\n${YELLOW}Found existing test resources:${NC}"
+    if [ -n "$primary_params" ]; then
+        echo "Parameters in ${PRIMARY_REGION}:"
+        echo "$primary_params"
+    fi
+    if [ -n "$secondary_params" ]; then
+        echo "Parameters in ${SECONDARY_REGION}:"
+        echo "$secondary_params"
+    fi
+    if [ "$role_exists" = true ]; then
+        echo "IAM role: params2env-test-role"
+    fi
+    if [ "$policy_exists" = true ]; then
+        echo "IAM policy: ${TEST_POLICY_ARN}"
+    fi
     echo
     echo -en "${WHITE}Do you want to clean up these resources before proceeding? [Y/n] ${NC}"
     read -r cleanup_response
     cleanup_response=${cleanup_response:-y}
     if [[ ! $cleanup_response =~ ^[Yy]$ ]]; then
-        return 0
+        echo -e "${RED}Error: the tests need a clean start. Remove the resources or answer yes.${NC}"
+        exit 1
     fi
 
     echo -e "\n${GREEN}Cleaning up existing resources...${NC}"
@@ -174,6 +202,9 @@ check_existing_resources() {
     cleanup_ssm_parameters "${PRIMARY_REGION}" || cleanup_failed=true
     cleanup_ssm_parameters "${SECONDARY_REGION}" || cleanup_failed=true
     cleanup_iam
+    if iam_role_exists || iam_policy_exists; then
+        cleanup_failed=true
+    fi
 
     if [ "$cleanup_failed" = true ]; then
         echo -e "${RED}Error: Some resources could not be cleaned up. Please check and clean up manually before proceeding.${NC}"
@@ -183,11 +214,6 @@ check_existing_resources() {
 
 create_iam_policy() {
     echo -e "\n${GREEN}=== Creating IAM Policy ===${NC}"
-
-    if aws iam get-policy --policy-arn "${TEST_POLICY_ARN}" >/dev/null 2>&1; then
-        echo -e "${YELLOW}Policy params2env-test-policy already exists, reusing existing policy${NC}"
-        return 0
-    fi
 
     # The aws/ssm key needs no statement: its key policy allows every principal in the account
     local kms_statement=""
@@ -319,11 +345,6 @@ find_binary() {
 create_iam_role() {
     echo -e "\n${GREEN}=== Creating IAM Role ===${NC}"
 
-    if aws iam get-role --role-name params2env-test-role >/dev/null 2>&1; then
-        echo -e "${YELLOW}Role params2env-test-role already exists, reusing existing role${NC}"
-        return 0
-    fi
-
     local trust_statement
     # IAM Identity Center roles cannot be a trust policy principal. The documented way is the
     # account as principal plus an ArnLike condition on the role:
@@ -424,6 +445,15 @@ echo -e "\n${GREEN}=== params2env Integration Tests ===${NC}\n"
 PARAMS2ENV=$(find_binary) || exit 1
 echo -e "${GREEN}Using params2env binary: $PARAMS2ENV${NC}"
 
+# params2env loads both config files, so they would change the results.
+# The local one would also be overwritten and deleted by the cleanup.
+for config_file in "${HOME}/.params2env.yaml" "./.params2env.yaml"; do
+    if [ -e "$config_file" ]; then
+        echo -e "${RED}Error: ${config_file} exists. Move it away for the test run.${NC}"
+        exit 1
+    fi
+done
+
 validate_environment
 
 TEST_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role"
@@ -440,23 +470,6 @@ create_iam_role
 
 echo -e "${YELLOW}Waiting for IAM role to be ready...${NC}"
 sleep 10
-
-echo -e "\n${GREEN}=== Creating Test Configuration ===${NC}"
-
-cat > .params2env.yaml << EOF
-region: ${PRIMARY_REGION}
-replica: ${SECONDARY_REGION}
-role: ${TEST_ROLE_ARN}
-env_prefix: TEST
-upper: true
-params:
-  - name: /params2env-test/param1
-    env: PARAM_ONE
-    region: ${PRIMARY_REGION}
-  - name: /params2env-test/param2
-    env: PARAM_TWO
-    region: ${SECONDARY_REGION}
-EOF
 
 echo -e "\n${GREEN}=== Testing String Parameters ===${NC}"
 
@@ -534,6 +547,22 @@ if [ "$USE_CUSTOM_KMS" = true ]; then
 fi
 
 echo -e "\n${GREEN}=== Testing Configuration File ===${NC}"
+
+# Written here, so the tests above run without config
+cat > .params2env.yaml << EOF
+region: ${PRIMARY_REGION}
+replica: ${SECONDARY_REGION}
+role: ${TEST_ROLE_ARN}
+env_prefix: TEST
+upper: true
+params:
+  - name: /params2env-test/param1
+    env: PARAM_ONE
+    region: ${PRIMARY_REGION}
+  - name: /params2env-test/param2
+    env: PARAM_TWO
+    region: ${SECONDARY_REGION}
+EOF
 
 run_cmd "$PARAMS2ENV create --path '/params2env-test/param1' --value 'config-value-1' --type 'String'" \
     "Create first parameter from config"

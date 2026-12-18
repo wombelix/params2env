@@ -800,6 +800,9 @@ One step per group, each with the tests still passing.
      template file and `envsubst`, one variable for the role ARN.
      Fix the `EXIT` trap that runs the cleanup again after a
      successful run. Decide on a split after step 3.
+   * 2c: start each run clean. Old test IAM resources are listed and
+     removed, never reused. The config file is written only for the
+     config tests. Existing config files stop the run.
 3. G7: value checks in the script.
 4. H1 to H5, C7: README. Changelog with the breaking changes.
 5. Publish a release (fixes E5), then work through the deferred
@@ -890,6 +893,7 @@ Next step: 8.3
 | 8.1 | G1, G2, G3 | done | `check_existing_kms_keys` was removed here, not in 8.2, because it held one of the `setup_kms_keys` calls. `configure_kms` now uses existing keys only when both IDs are set, and exits if `describe-key` fails for either. The custom key test creates the parameter once per Region, so single-Region keys work. Checked with `bash -n` and shellcheck only, a real run is deferred task 1. |
 | 8.2 | G4, G5, G6 | done | G4 removed four functions, the fifth went in 8.1. Key IDs must be a UUID or `mrk-` ID, because the script builds key ARNs from them. The KMS statement lists the two given keys and exists only with custom keys. No `alias/aws/ssm` entry: the SSM docs say access to the `aws/ssm` key cannot be controlled by IAM, and its key policy allows all principals in the account. The root fallback for IAM Identity Center roles is documented in a comment and printed when it applies. |
 | 8.2b | G (length) | done | Added on request. Script from 709 to 636 lines, 495 without blank and comment lines. New `list_test_params`. `cleanup_existing_resources` merged into `check_existing_resources`, its only caller. `IAM_RESOURCES_CREATED` removed: `cleanup_iam` ignores missing resources. `cleanup` runs once, also at the end of a successful run. New `TEST_ROLE_ARN` and `TEST_POLICY_ARN`. Stricter trust policy for IAM Identity Center roles (approved): account principal plus `ArnLike` on `aws:PrincipalArn` with the `aws-reserved/sso.amazonaws.com/` path, as in the IAM Identity Center docs. The KMS statement stays. Split decided after 8.3. |
+| 8.2c | G (clean start) | done | Added on request. `check_existing_resources` also lists the test role and policy, and `create_iam_*` no longer reuse them. Declining the cleanup now exits: otherwise the `EXIT` trap would delete the resources the user chose to keep. The config file is written at the start of the config tests. Before, every test ran with its role and `TEST_` prefix. The run stops if `~/.params2env.yaml` or `./.params2env.yaml` exists. |
 | 8.3 | G7 | todo | |
 | 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role is trusted through the account with an `ArnLike` condition (8.2b). |
 | 8.5 | E5, release | todo | |
