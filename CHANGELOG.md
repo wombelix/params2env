@@ -1,3 +1,69 @@
+## v1.0.0 (2026-12-18)
+
+### BREAKING CHANGE
+
+- create with `--replica` and a KMS alias ARN uses the alias ARN of the replica Region.
+- create with `--replica` and a single-Region KMS key ID or ARN fails before any write.
+- create and modify read all of piped stdin, not only the first line. One trailing newline is removed.
+- Positional arguments and unknown `--loglevel` values are an error.
+- Unknown keys in a config file are an error.
+- The config keys `prefix` and `output` and the per-param `output` key are removed.
+- `--env` and the config `env` name no longer get the env prefix.
+- Batch read now uses the config `role` and `file` and the `--region` flag.
+- `--file` with the env format overwrites the file instead of appending to it.
+- The github-env format prints `::add-mask::` commands only when `GITHUB_ACTIONS` is `true`.
+- Logs and status lines go to stderr instead of stdout.
+- Derived names replace `-` and `.` with `_`, for example `DB-PASSWORD` becomes `DB_PASSWORD`. A name that is no valid shell variable name is an error.
+- The env format quotes values in single quotes instead of double quotes.
+- Building from source needs Go 1.27.5 or later.
+
+### Feat
+
+- **config**: warn when local config sets file or role
+
+### Fix
+
+- **action**: expect the first build attestation in release 1.0.0
+- **create**: use the replica Region in a KMS alias ARN with --replica
+- **action**: verify build attestation for releases from 0.7.0
+- **action**: pass version via env, validate it and resolve latest full release
+- **cmd**: cancel AWS calls on signal or timeout and reuse clients per Region
+- **cmd**: name the changed primary Region when the replica fails
+- **validation**: accept eusc, multi-Region keys and flat names
+- **aws**: skip empty description and decryption in write calls
+- **cmd**: read all of piped stdin in create and modify
+- **cmd**: match AWS error codes for throttle and KMS hints
+- **cmd**: reject stray arguments and unknown log levels
+- **config**: reject unknown keys in config files
+- **cmd**: validate merged config values in all commands
+- **read**: apply env prefix only to names derived from the path
+- **read**: let explicit upper flag win over config
+- **read**: merge config before batch and single read
+- **read**: overwrite env output file instead of appending
+- **read**: print mask commands only inside GitHub Actions
+- **read**: write logs and status lines to stderr
+- **read**: map and validate environment variable names
+- **read**: use random delimiter for multi-line github-env values
+- **read**: quote env output with POSIX single quotes
+- **action**: Missing GH_TOKEN env var, required by gh cli
+
+### Refactor
+
+- **lint**: fix gocognit and nestif in tests
+- **lint**: fix nestif in LoadConfig
+- **lint**: fix modernize issues
+- **lint**: fix govet shadow and gocognit in runCreate
+- **lint**: fix gocritic exitAfterDefer in main
+- **lint**: fix revive and perfsprint issues
+- **lint**: split inline error checks for noinlineerr
+- **test**: split read and create tests to reduce file length
+- **cmd**: share region and stdin helpers across commands
+- **config**: remove unused prefix and output fields
+- **cmd**: register flags in one function per command
+- **test**: move test helpers and SSM mock out of the release binary
+- **cmd**: remove unused osExit and document intended G304 file paths
+- replace 'git.sr.ht/~wombelix' references with 'github.com/wombelix'
+
 ## v0.6.0 (2026-01-18)
 
 ### Feat
