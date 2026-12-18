@@ -40,6 +40,17 @@ validate_environment() {
         return 1
     fi
 
+    # Key IDs end up in eval'd commands and in the IAM policy, so only plain key IDs pass
+    local key_id_pattern='^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|mrk-[0-9a-f]{32})$'
+    if [ -n "${PRIMARY_KEY_ID:-}" ] && ! [[ "${PRIMARY_KEY_ID}" =~ $key_id_pattern ]]; then
+        echo -e "${RED}Error: PRIMARY_KEY_ID must be a KMS key ID (UUID or mrk-...), not an alias or ARN${NC}"
+        return 1
+    fi
+    if [ -n "${REPLICA_KEY_ID:-}" ] && ! [[ "${REPLICA_KEY_ID}" =~ $key_id_pattern ]]; then
+        echo -e "${RED}Error: REPLICA_KEY_ID must be a KMS key ID (UUID or mrk-...), not an alias or ARN${NC}"
+        return 1
+    fi
+
     if [ -z "${AWS_IAM_PRINCIPAL}" ]; then
         echo -e "${YELLOW}AWS_IAM_PRINCIPAL not set, attempting to detect from current identity...${NC}"
 
@@ -159,86 +170,6 @@ cleanup() {
 
 trap cleanup EXIT
 
-check_var() {
-    local var_name=$1
-    local var_value=${!var_name}
-    local is_valid=true
-
-    while true; do
-        if [ -z "$var_value" ]; then
-            echo -e "${YELLOW}$var_name is not set.${NC}"
-            read -r -p "Please enter value for $var_name: " var_value
-            is_valid=false
-        fi
-
-        case $var_name in
-            AWS_ACCOUNT_ID)
-                if ! [[ $var_value =~ ^[0-9]{12}$ ]]; then
-                    echo -e "${RED}Invalid AWS account ID. Must be 12 digits.${NC}"
-                    read -r -p "Please enter a valid AWS account ID: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-            PRIMARY_REGION|SECONDARY_REGION)
-                if ! aws ec2 describe-regions --query "Regions[?RegionName=='$var_value'].RegionName" --output text > /dev/null 2>&1; then
-                    echo -e "${RED}Invalid AWS region: $var_value${NC}"
-                    read -r -p "Please enter a valid AWS region: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-            AWS_IAM_PRINCIPAL)
-                local current_identity
-                current_identity=$(aws sts get-caller-identity --query 'Arn' --output text)
-
-                if [ -z "$var_value" ] || [ "$is_valid" = false ]; then
-                    echo -e "${YELLOW}Current AWS identity: $current_identity${NC}"
-                    echo -e "${YELLOW}For IAM users, use the user ARN directly.${NC}"
-                    echo -e "${YELLOW}For assumed roles (e.g., AWS SSO), use the role ARN (not the assumed-role ARN).${NC}"
-                    echo -e "${YELLOW}Example: arn:aws:iam::123456789012:user/john.doe${NC}"
-                    read -r -p "Please enter the correct IAM principal ARN: " var_value
-                    is_valid=false
-                    continue
-                fi
-
-                if ! [[ $var_value =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-                    echo -e "${RED}Invalid IAM principal ARN format.${NC}"
-                    echo -e "${YELLOW}Current identity: $current_identity${NC}"
-                    read -r -p "Please enter a valid IAM principal ARN: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-        esac
-
-        break
-    done
-
-    export "$var_name"="$var_value"
-    echo -e "${GREEN}$var_name has been set to: $var_value${NC}"
-
-    read -r -p "Is this value correct? [Y/n] " confirm
-    if [[ $confirm =~ ^[Nn]$ ]]; then
-        check_var "$var_name" ""
-    fi
-}
-
-prompt_yes_no() {
-    local prompt="$1"
-    local default="$2"
-    local REPLY
-
-    echo -en "${WHITE}${prompt}${NC} "
-    read -r REPLY
-
-    if [ -z "$REPLY" ]; then
-        REPLY=$default
-    fi
-
-    echo "$REPLY" | tr '[:upper:]' '[:lower:]'
-}
-
 check_existing_resources() {
     local found_resources=()
 
@@ -319,6 +250,24 @@ create_iam_policy() {
         return 0
     fi
 
+    # The aws/ssm key needs no statement: its key policy allows every principal in the account
+    local kms_statement=""
+    if [ "$USE_CUSTOM_KMS" = true ]; then
+        kms_statement=',
+            {
+                "Effect": "Allow",
+                "Action": [
+                    "kms:Decrypt",
+                    "kms:Encrypt",
+                    "kms:GenerateDataKey"
+                ],
+                "Resource": [
+                    "arn:aws:kms:'${PRIMARY_REGION}':'${AWS_ACCOUNT_ID}':key/'${PRIMARY_KEY_ID}'",
+                    "arn:aws:kms:'${SECONDARY_REGION}':'${AWS_ACCOUNT_ID}':key/'${REPLICA_KEY_ID}'"
+                ]
+            }'
+    fi
+
     local policy_document='{
         "Version": "2012-10-17",
         "Statement": [
@@ -335,18 +284,7 @@ create_iam_policy() {
                 "Resource": [
                     "arn:aws:ssm:*:'${AWS_ACCOUNT_ID}':parameter/params2env-test/*"
                 ]
-            },
-            {
-                "Effect": "Allow",
-                "Action": [
-                    "kms:Decrypt",
-                    "kms:Encrypt",
-                    "kms:GenerateDataKey"
-                ],
-                "Resource": [
-                    "arn:aws:kms:*:'${AWS_ACCOUNT_ID}':key/*"
-                ]
-            }
+            }'"${kms_statement}"'
         ]
     }'
 
@@ -455,8 +393,12 @@ create_iam_role() {
 
     local trust_policy
     local formatted_principal="$AWS_IAM_PRINCIPAL"
+    # IAM Identity Center roles cannot be a trust policy principal, the account must be used:
+    # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html
     if [[ "$AWS_IAM_PRINCIPAL" =~ ^arn:aws:iam::[0-9]{12}:role/AWSReservedSSO_ ]]; then
         formatted_principal="arn:aws:iam::${AWS_ACCOUNT_ID}:root"
+        echo -e "${YELLOW}IAM Identity Center role detected: the test role trusts the whole account ${AWS_ACCOUNT_ID}${NC}"
+        echo -e "${YELLOW}Every principal in the account with sts:AssumeRole permission can assume params2env-test-role${NC}"
     fi
 
     trust_policy=$(jq -n \
@@ -540,48 +482,6 @@ configure_kms() {
     if [[ ! $use_existing_keys =~ ^[Nn]$ ]]; then
         USE_CUSTOM_KMS=true
     fi
-}
-
-get_kms_config() {
-    local config_file=$1
-    cat "$config_file"
-    rm -f "$config_file"
-}
-
-validate_iam_principal() {
-    local principal=$1
-    local current_identity
-    current_identity=$(aws sts get-caller-identity --query 'Arn' --output text)
-
-    echo -e "\n${GREEN}=== IAM Principal Validation ===${NC}"
-    echo -e "${YELLOW}Current AWS identity: $current_identity${NC}"
-
-    if [[ $current_identity =~ assumed-role/.*/.* ]]; then
-        local account_id role_name
-        account_id=$(echo "$current_identity" | cut -d: -f5)
-        role_name=$(echo "$current_identity" | sed -n 's/.*assumed-role\/\([^/]*\)\/.*/\1/p')
-
-        echo -e "${YELLOW}You are using an assumed role. For the integration tests, you should use:${NC}"
-        echo -e "1. Your IAM user ARN (if you have one)"
-        echo -e "2. The base role ARN (not the assumed-role ARN)"
-        echo -e "\nExample role ARN format: arn:aws:iam::${account_id}:role/${role_name}"
-
-        read -r -p "Please enter the correct IAM principal ARN: " principal
-    fi
-
-    if ! [[ $principal =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-        echo -e "${RED}Invalid IAM principal ARN format.${NC}"
-        return 1
-    fi
-
-    if ! aws iam get-role --role-name "${principal#arn:aws:iam::*:role/}" >/dev/null 2>&1 && \
-       ! aws iam get-user --user-name "${principal#arn:aws:iam::*:user/}" >/dev/null 2>&1; then
-        echo -e "${RED}IAM principal does not exist or is not accessible${NC}"
-        return 1
-    fi
-
-    echo -e "${GREEN}IAM principal validated successfully${NC}"
-    return 0
 }
 
 echo -e "\n${GREEN}=== params2env Integration Tests ===${NC}\n"
