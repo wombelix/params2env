@@ -795,6 +795,11 @@ One step per group, each with the tests still passing.
 
 1. G1, G2, G3: KMS path of the script.
 2. G4, G5, G6: cleanup, validation and policy scope.
+   * 2b: simplify the script. One function to list test parameters,
+     no duplicate role ARN conversion, no argument count checks, no
+     template file and `envsubst`, one variable for the role ARN.
+     Fix the `EXIT` trap that runs the cleanup again after a
+     successful run. Decide on a split after step 3.
 3. G7: value checks in the script.
 4. H1 to H5, C7: README. Changelog with the breaking changes.
 5. Publish a release (fixes E5), then work through the deferred
@@ -832,7 +837,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.2
+Next step: 8.2b
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -883,9 +888,10 @@ Next step: 8.2
 | 7.4d | D8 nestif `config.go` | done | Loading of the global config moved to `loadGlobalConfig(filename, cfg)`. `LoadConfig` keeps the `UserHomeDir` call, because a `return nil` on its error in the new function triggers `nilerr` (approved). New pinning test `TestLoadConfigInvalidGlobal` in the new file `config_load_test.go`, because `config_test.go` is above 300 lines. The Validate error of the global config had no test. Full lint now reports 9 issues. |
 | 7.4e | D8 gocognit, nestif in tests | done | New helpers in `cmd/helpers_test.go`: `setStdinPipe`, `startStdoutCapture` with `stop`, `assertFileMode`. `TestRunRead` lost a file check that could never run: `registerReadFlags` resets `readFile`, and file cases expect no stdout. `TestDeleteReplicaNotFound` lost the `primaryError` field, which was `nil` in every case. Test run count stays at 361. Full lint reports 0 issues, so D8 is closed. |
 | 8.1 | G1, G2, G3 | done | `check_existing_kms_keys` was removed here, not in 8.2, because it held one of the `setup_kms_keys` calls. `configure_kms` now uses existing keys only when both IDs are set, and exits if `describe-key` fails for either. The custom key test creates the parameter once per Region, so single-Region keys work. Checked with `bash -n` and shellcheck only, a real run is deferred task 1. |
-| 8.2 | G4, G5, G6 | todo | |
+| 8.2 | G4, G5, G6 | done | G4 removed four functions, the fifth went in 8.1. Key IDs must be a UUID or `mrk-` ID, because the script builds key ARNs from them. The KMS statement lists the two given keys and exists only with custom keys. No `alias/aws/ssm` entry: the SSM docs say access to the `aws/ssm` key cannot be controlled by IAM, and its key policy allows all principals in the account. The root fallback for IAM Identity Center roles is documented in a comment and printed when it applies. |
+| 8.2b | G (length) | todo | Added on request. The script is above 500 lines. |
 | 8.3 | G7 | todo | |
-| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). |
+| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role makes the test role trust the whole account (8.2). |
 | 8.5 | E5, release | todo | |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
