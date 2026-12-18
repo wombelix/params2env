@@ -11,6 +11,11 @@
   postUpdateOptions: ['gomodTidy'],
   packageRules: [
     {
+      // One pull request for all hook updates, they edit one file
+      matchManagers: ['pre-commit'],
+      groupName: 'pre-commit hooks',
+    },
+    {
       // Renovate does not raise the go directive by default
       matchManagers: ['gomod'],
       matchDepNames: ['go'],
