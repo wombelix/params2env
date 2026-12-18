@@ -840,8 +840,14 @@ One step per group, each with the tests still passing.
    (first part of deferred task 2).
 7. Consumers (deferred task 4). The action installs the latest
    release by default and consumers use it from `main`, so the
-   release reaches them at once. Fix their configs or pin
-   `version:` before the release.
+   release reaches them at once. Split in two (decided on
+   2026-12-18):
+   * 7a, before the merge: check the consumer repos and list what
+     breaks with `1.0.0`. Read only. If something breaks, set
+     `version: 0.6.0` on both uses of `wombelix/params2env@main` in
+     build-helper-scripts before the release.
+   * 7b, after the release: fix each consumer config, then remove
+     the pin, if 7a set one.
 8. Merge PR #1 and keep the commits: rebase merge or fast-forward,
    no squash. A squash merge leaves `cz` one message to read.
 9. Release on `main` with `task release` (fixes E5). Then set the
@@ -880,7 +886,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.7
+Next step: 8.7a
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -945,9 +951,10 @@ Next step: 8.7
 | 8.5 | breaking footers | done | Version `1.0.0` and A5, A6 as breaking (approved). Instead of 14 manual rewords (approved): `git filter-branch --msg-filter` with a script that reads the footer table, run on `origin/main..review`. Trees before and after are identical, 14 footers, `cz bump --dry-run` shows `0.6.0 → 1.0.0` and all 14 under `BREAKING CHANGE`. Pushed by the user with `--force-with-lease`. |
 | 8.5b | F6 (version) | done | Added on request. `FIRST_ATTESTED` in `action.yml` from `0.7.0` to `1.0.0`, because the next release is `1.0.0`. The check gave the same result before, only the number and comment were inexact. |
 | 8.6 | deferred 2 (PR part) | done | Checked on PR #1. Run 50285454190: the pre-commit job passes, with the Docker hooks `markdownlint-cli2-docker` and `actionlint-docker`. Run 50285454441: the ARM64 job runs on `ubuntu-26.04-arm` (`Linux / ARM64`) and installs 0.6.0. Run 50287062486 passes for `f4b3a0a`. Run 50287421942 (one-time, temporary branch `tmp-bad-version`, deleted): `version: "1.0"` fails in both jobs with `Invalid version '1.0'`. The X64 job shows `cancelled`, because fail-fast stopped it after the error. |
-| 8.7 | deferred 4 | todo | |
+| 8.7a | deferred 4 (check) | todo | Split from 8.7 on request. Pin in build-helper-scripts only if something breaks. |
 | 8.8 | merge | todo | |
 | 8.9 | E5, release | todo | Release tag of build-helper-scripts (X.4) comes after this step. |
+| 8.7b | deferred 4 (fix) | todo | After the release. Remove the pin from 8.7a, if set. |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
 | X.5 | X10, X11 | todo | |
