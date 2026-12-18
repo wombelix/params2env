@@ -13,7 +13,6 @@ NC='\033[0m'
 WHITE='\033[1;37m'
 
 CLEANUP_NEEDED=false
-IAM_RESOURCES_CREATED=false
 USE_CUSTOM_KMS=false
 
 validate_environment() {
@@ -53,44 +52,21 @@ validate_environment() {
 
     if [ -z "${AWS_IAM_PRINCIPAL}" ]; then
         echo -e "${YELLOW}AWS_IAM_PRINCIPAL not set, attempting to detect from current identity...${NC}"
-
-        local current_identity
-        if ! current_identity=$(aws sts get-caller-identity --query 'Arn' --output text 2>/dev/null); then
+        if ! AWS_IAM_PRINCIPAL=$(aws sts get-caller-identity --query 'Arn' --output text 2>/dev/null); then
             echo -e "${RED}Error: Failed to get current AWS identity. Please ensure AWS credentials are configured.${NC}"
             return 1
         fi
-
-        echo -e "${YELLOW}Current identity: $current_identity${NC}"
-
-        if [[ $current_identity =~ ^arn:aws:sts::[0-9]{12}:assumed-role/([^/]+)/ ]]; then
-            local role_name="${BASH_REMATCH[1]}"
-            local account_id
-            account_id=$(echo "$current_identity" | cut -d: -f5)
-            AWS_IAM_PRINCIPAL="arn:aws:iam::${account_id}:role/${role_name}"
-            echo -e "${GREEN}Auto-detected IAM principal: ${AWS_IAM_PRINCIPAL}${NC}"
-        elif [[ $current_identity =~ ^arn:aws:iam::[0-9]{12}:(user|role)/ ]]; then
-            AWS_IAM_PRINCIPAL="$current_identity"
-            echo -e "${GREEN}Auto-detected IAM principal: ${AWS_IAM_PRINCIPAL}${NC}"
-        else
-            echo -e "${RED}Error: Unable to determine IAM principal from current identity${NC}"
-            echo -e "${YELLOW}Current identity: $current_identity${NC}"
-            echo -e "${YELLOW}Please set AWS_IAM_PRINCIPAL manually to a valid IAM user or role ARN${NC}"
-            return 1
-        fi
-
-        export AWS_IAM_PRINCIPAL
-    else
-        if [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:sts::[0-9]{12}:assumed-role/([^/]+)/ ]]; then
-            local role_name="${BASH_REMATCH[1]}"
-            local account_id
-            account_id=$(echo "$AWS_IAM_PRINCIPAL" | cut -d: -f5)
-            AWS_IAM_PRINCIPAL="arn:aws:iam::${account_id}:role/${role_name}"
-            echo -e "${YELLOW}Converting assumed role to base role ARN: ${AWS_IAM_PRINCIPAL}${NC}"
-        elif ! [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-            echo -e "${RED}Error: AWS_IAM_PRINCIPAL must be a valid IAM ARN${NC}"
-            return 1
-        fi
+        echo -e "${YELLOW}Current identity: ${AWS_IAM_PRINCIPAL}${NC}"
     fi
+
+    if [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:sts::([0-9]{12}):assumed-role/([^/]+)/ ]]; then
+        AWS_IAM_PRINCIPAL="arn:aws:iam::${BASH_REMATCH[1]}:role/${BASH_REMATCH[2]}"
+        echo -e "${GREEN}Using the role of the assumed-role session: ${AWS_IAM_PRINCIPAL}${NC}"
+    elif ! [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
+        echo -e "${RED}Error: AWS_IAM_PRINCIPAL must be an IAM user or role ARN: ${AWS_IAM_PRINCIPAL}${NC}"
+        return 1
+    fi
+    export AWS_IAM_PRINCIPAL
 
     if [ ${#missing_vars[@]} -ne 0 ]; then
         echo -e "${RED}Error: Missing required environment variables:${NC}"
@@ -108,144 +84,107 @@ validate_environment() {
     return 0
 }
 
-cleanup_ssm_parameters() {
+# Prints the names of all test parameters in a Region, one per line
+list_test_params() {
     local region=$1
-    echo -e "${YELLOW}Cleaning up parameters in ${region}...${NC}"
-
-    local params_json
-    params_json=$(aws ssm get-parameters-by-path \
+    aws ssm get-parameters-by-path \
         --path "/params2env-test/" \
         --recursive \
         --region "${region}" \
         --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$params_json" ] && [ "$params_json" != "[]" ]; then
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                echo -n "  - Deleting: $param ... "
-                if aws ssm delete-parameter --name "$param" --region "${region}" 2>/dev/null; then
-                    echo -e "${GREEN}✓${NC}"
-                else
-                    echo -e "${RED}✗${NC}"
-                fi
-            fi
-        done < <(echo "$params_json" | jq -r '.[]')
-
-        local remaining_json
-        remaining_json=$(aws ssm get-parameters-by-path \
-            --path "/params2env-test/" \
-            --recursive \
-            --region "${region}" \
-            --query 'Parameters[].Name' \
-            --output json 2>/dev/null)
-
-        if [ -n "$remaining_json" ] && [ "$remaining_json" != "[]" ]; then
-            echo -e "${RED}Warning: Some parameters could not be deleted in ${region}:${NC}"
-            echo "$remaining_json" | jq -r '.[]'
-        else
-            echo -e "${GREEN}All parameters successfully deleted in ${region}${NC}"
-        fi
-    else
-        echo -e "${GREEN}No parameters found under /params2env-test/ in ${region}${NC}"
-    fi
+        --output json 2>/dev/null | jq -r '.[]'
 }
 
-cleanup() {
-    if [ "$CLEANUP_NEEDED" = true ]; then
-        echo -e "\n${YELLOW}Performing cleanup due to script interruption...${NC}"
+# Returns 1 if parameters are left after the cleanup
+cleanup_ssm_parameters() {
+    local region=$1
+    echo -e "${YELLOW}Cleaning up parameters in ${region}...${NC}"
 
-        cleanup_ssm_parameters "${PRIMARY_REGION}"
-        cleanup_ssm_parameters "${SECONDARY_REGION}"
-
-        if [ "$IAM_RESOURCES_CREATED" = true ]; then
-            cleanup_iam || true
-        fi
-
-        rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template || true
-
-        echo -e "${GREEN}Cleanup completed${NC}"
+    local params
+    params=$(list_test_params "${region}")
+    if [ -z "$params" ]; then
+        echo -e "${GREEN}No parameters found under /params2env-test/ in ${region}${NC}"
+        return 0
     fi
+
+    while IFS= read -r param; do
+        echo -n "  - Deleting: $param ... "
+        if aws ssm delete-parameter --name "$param" --region "${region}" 2>/dev/null; then
+            echo -e "${GREEN}✓${NC}"
+        else
+            echo -e "${RED}✗${NC}"
+        fi
+    done <<< "$params"
+
+    local remaining
+    remaining=$(list_test_params "${region}")
+    if [ -n "$remaining" ]; then
+        echo -e "${RED}Warning: Some parameters could not be deleted in ${region}:${NC}"
+        echo "$remaining"
+        return 1
+    fi
+
+    echo -e "${GREEN}All parameters successfully deleted in ${region}${NC}"
+}
+
+# Runs on exit and at the end of a successful run, but cleans up only once
+cleanup() {
+    if [ "$CLEANUP_NEEDED" != true ]; then
+        return 0
+    fi
+    CLEANUP_NEEDED=false
+
+    echo -e "\n${YELLOW}Performing cleanup...${NC}"
+
+    cleanup_ssm_parameters "${PRIMARY_REGION}" || true
+    cleanup_ssm_parameters "${SECONDARY_REGION}" || true
+    cleanup_iam
+    rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml
+
+    echo -e "${GREEN}Cleanup completed${NC}"
 }
 
 trap cleanup EXIT
 
 check_existing_resources() {
-    local found_resources=()
+    local primary_params
+    primary_params=$(list_test_params "${PRIMARY_REGION}")
+    local secondary_params
+    secondary_params=$(list_test_params "${SECONDARY_REGION}")
 
-    local primary_json
-    primary_json=$(aws ssm get-parameters-by-path \
-        --path "/params2env-test/" \
-        --recursive \
-        --region "${PRIMARY_REGION}" \
-        --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$primary_json" ] && [ "$primary_json" != "[]" ]; then
-        found_resources+=("SSM Parameters in ${PRIMARY_REGION} under /params2env-test/")
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                found_resources+=("  - ${param}")
-            fi
-        done < <(echo "$primary_json" | jq -r '.[]')
+    if [ -z "$primary_params" ] && [ -z "$secondary_params" ]; then
+        return 0
     fi
 
-    local secondary_json
-    secondary_json=$(aws ssm get-parameters-by-path \
-        --path "/params2env-test/" \
-        --recursive \
-        --region "${SECONDARY_REGION}" \
-        --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$secondary_json" ] && [ "$secondary_json" != "[]" ]; then
-        found_resources+=("SSM Parameters in ${SECONDARY_REGION} under /params2env-test/")
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                found_resources+=("  - ${param}")
-            fi
-        done < <(echo "$secondary_json" | jq -r '.[]')
+    echo -e "\n${YELLOW}Found existing test parameters:${NC}"
+    echo "${PRIMARY_REGION}:"
+    echo "$primary_params"
+    echo "${SECONDARY_REGION}:"
+    echo "$secondary_params"
+    echo
+    echo -en "${WHITE}Do you want to clean up these resources before proceeding? [Y/n] ${NC}"
+    read -r cleanup_response
+    cleanup_response=${cleanup_response:-y}
+    if [[ ! $cleanup_response =~ ^[Yy]$ ]]; then
+        return 0
     fi
 
-    if [ ${#found_resources[@]} -gt 0 ]; then
-        echo -e "\n${YELLOW}Found existing test resources:${NC}"
-        printf '%s\n' "${found_resources[@]}"
-        echo
-        echo -en "${WHITE}Do you want to clean up these resources before proceeding? [Y/n] ${NC}"
-        read -r cleanup_response
-        cleanup_response=${cleanup_response:-y}
-        if [[ "$cleanup_response" =~ ^[Yy]$ ]]; then
-            cleanup_existing_resources
-
-            local remaining_primary
-            remaining_primary=$(aws ssm get-parameters-by-path --path "/params2env-test/" --recursive --region "${PRIMARY_REGION}" --query 'Parameters[].Name' --output json 2>/dev/null)
-            local remaining_secondary
-            remaining_secondary=$(aws ssm get-parameters-by-path --path "/params2env-test/" --recursive --region "${SECONDARY_REGION}" --query 'Parameters[].Name' --output json 2>/dev/null)
-
-            if { [ -n "$remaining_primary" ] && [ "$remaining_primary" != "[]" ]; } || { [ -n "$remaining_secondary" ] && [ "$remaining_secondary" != "[]" ]; }; then
-                echo -e "${RED}Error: Some resources could not be cleaned up. Please check and clean up manually before proceeding.${NC}"
-                exit 1
-            fi
-        fi
-    fi
-}
-
-cleanup_existing_resources() {
     echo -e "\n${GREEN}Cleaning up existing resources...${NC}"
+    local cleanup_failed=false
+    cleanup_ssm_parameters "${PRIMARY_REGION}" || cleanup_failed=true
+    cleanup_ssm_parameters "${SECONDARY_REGION}" || cleanup_failed=true
+    cleanup_iam
 
-    cleanup_ssm_parameters "${PRIMARY_REGION}"
-    cleanup_ssm_parameters "${SECONDARY_REGION}"
-
-    if aws iam get-policy --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" >/dev/null 2>&1; then
-        echo "Cleaning up IAM policy..."
-        cleanup_iam
+    if [ "$cleanup_failed" = true ]; then
+        echo -e "${RED}Error: Some resources could not be cleaned up. Please check and clean up manually before proceeding.${NC}"
+        exit 1
     fi
 }
 
 create_iam_policy() {
     echo -e "\n${GREEN}=== Creating IAM Policy ===${NC}"
 
-    if aws iam get-policy --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" >/dev/null 2>&1; then
+    if aws iam get-policy --policy-arn "${TEST_POLICY_ARN}" >/dev/null 2>&1; then
         echo -e "${YELLOW}Policy params2env-test-policy already exists, reusing existing policy${NC}"
         return 0
     fi
@@ -298,13 +237,7 @@ create_iam_policy() {
     echo -e "${GREEN}Successfully created IAM policy${NC}"
 }
 
-# shellcheck disable=SC2120
 print_resource_info() {
-    if [ "$#" -gt 0 ]; then
-        echo "Warning: print_resource_info doesn't take any arguments" >&2
-        return 1
-    fi
-
     echo "This script will create and manage ONLY the following AWS resources:"
     echo
     echo "1. IAM Resources:"
@@ -391,28 +324,36 @@ create_iam_role() {
         return 0
     fi
 
-    local trust_policy
-    local formatted_principal="$AWS_IAM_PRINCIPAL"
-    # IAM Identity Center roles cannot be a trust policy principal, the account must be used:
-    # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html
-    if [[ "$AWS_IAM_PRINCIPAL" =~ ^arn:aws:iam::[0-9]{12}:role/AWSReservedSSO_ ]]; then
-        formatted_principal="arn:aws:iam::${AWS_ACCOUNT_ID}:root"
-        echo -e "${YELLOW}IAM Identity Center role detected: the test role trusts the whole account ${AWS_ACCOUNT_ID}${NC}"
-        echo -e "${YELLOW}Every principal in the account with sts:AssumeRole permission can assume params2env-test-role${NC}"
+    local trust_statement
+    # IAM Identity Center roles cannot be a trust policy principal. The documented way is the
+    # account as principal plus an ArnLike condition on the role:
+    # https://docs.aws.amazon.com/singlesignon/latest/userguide/referencingpermissionsets.html
+    if [[ "$AWS_IAM_PRINCIPAL" =~ :role/(.*/)?(AWSReservedSSO_[^/]+)$ ]]; then
+        local sso_role_arn="arn:aws:iam::${AWS_ACCOUNT_ID}:role/aws-reserved/sso.amazonaws.com/*${BASH_REMATCH[2]}"
+        echo -e "${YELLOW}IAM Identity Center role detected, the test role trusts: ${sso_role_arn}${NC}"
+        trust_statement=$(jq -n \
+            --arg account "arn:aws:iam::${AWS_ACCOUNT_ID}:root" \
+            --arg role "$sso_role_arn" \
+            '{
+                Effect: "Allow",
+                Principal: { AWS: $account },
+                Action: "sts:AssumeRole",
+                Condition: { ArnLike: { "aws:PrincipalArn": $role } }
+            }')
+    else
+        trust_statement=$(jq -n \
+            --arg principal "$AWS_IAM_PRINCIPAL" \
+            '{
+                Effect: "Allow",
+                Principal: { AWS: $principal },
+                Action: "sts:AssumeRole"
+            }')
     fi
 
+    local trust_policy
     trust_policy=$(jq -n \
-        --arg principal "$formatted_principal" \
-        '{
-            Version: "2012-10-17",
-            Statement: [{
-                Effect: "Allow",
-                Principal: {
-                    AWS: $principal
-                },
-                Action: "sts:AssumeRole"
-            }]
-        }')
+        --argjson statement "$trust_statement" \
+        '{ Version: "2012-10-17", Statement: [$statement] }')
 
     if ! aws iam create-role \
         --role-name params2env-test-role \
@@ -423,7 +364,7 @@ create_iam_role() {
 
     if ! aws iam attach-role-policy \
         --role-name params2env-test-role \
-        --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" --no-cli-pager; then
+        --policy-arn "${TEST_POLICY_ARN}" --no-cli-pager; then
         echo -e "${RED}Failed to attach policy to role${NC}"
         exit 1
     fi
@@ -436,28 +377,22 @@ cleanup_iam() {
 
     aws iam detach-role-policy \
         --role-name params2env-test-role \
-        --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" 2>/dev/null || true
+        --policy-arn "${TEST_POLICY_ARN}" 2>/dev/null || true
 
     aws iam delete-role \
         --role-name params2env-test-role 2>/dev/null || true
 
-    policy_arn="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy"
-    versions=$(aws iam list-policy-versions --policy-arn "$policy_arn" --query 'Versions[?!IsDefaultVersion].VersionId' --output text 2>/dev/null || echo "")
+    local versions
+    versions=$(aws iam list-policy-versions --policy-arn "${TEST_POLICY_ARN}" --query 'Versions[?!IsDefaultVersion].VersionId' --output text 2>/dev/null || echo "")
     for version in $versions; do
-        aws iam delete-policy-version --policy-arn "$policy_arn" --version-id "$version" 2>/dev/null || true
+        aws iam delete-policy-version --policy-arn "${TEST_POLICY_ARN}" --version-id "$version" 2>/dev/null || true
     done
 
     aws iam delete-policy \
-        --policy-arn "$policy_arn" 2>/dev/null || true
+        --policy-arn "${TEST_POLICY_ARN}" 2>/dev/null || true
 }
 
-# shellcheck disable=SC2120
 configure_kms() {
-    if [ "$#" -gt 0 ]; then
-        echo "Warning: configure_kms doesn't take any arguments" >&2
-        return 1
-    fi
-
     echo -e "\n${GREEN}=== KMS Configuration ===${NC}"
 
     if [ -z "${PRIMARY_KEY_ID:-}" ] || [ -z "${REPLICA_KEY_ID:-}" ]; then
@@ -490,12 +425,12 @@ PARAMS2ENV=$(find_binary) || exit 1
 echo -e "${GREEN}Using params2env binary: $PARAMS2ENV${NC}"
 
 validate_environment
+
+TEST_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role"
+TEST_POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy"
+
 check_existing_resources
-
-# shellcheck disable=SC2119
 configure_kms
-
-# shellcheck disable=SC2119
 print_resource_info
 
 CLEANUP_NEEDED=true
@@ -503,17 +438,15 @@ CLEANUP_NEEDED=true
 create_iam_policy
 create_iam_role
 
-IAM_RESOURCES_CREATED=true
-
 echo -e "${YELLOW}Waiting for IAM role to be ready...${NC}"
 sleep 10
 
 echo -e "\n${GREEN}=== Creating Test Configuration ===${NC}"
 
-cat > .params2env.yaml.template << EOF
+cat > .params2env.yaml << EOF
 region: ${PRIMARY_REGION}
 replica: ${SECONDARY_REGION}
-role: arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role
+role: ${TEST_ROLE_ARN}
 env_prefix: TEST
 upper: true
 params:
@@ -525,20 +458,18 @@ params:
     region: ${SECONDARY_REGION}
 EOF
 
-envsubst < .params2env.yaml.template > .params2env.yaml
-
 echo -e "\n${GREEN}=== Testing String Parameters ===${NC}"
 
-run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, --value flag)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --region '${PRIMARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Read String parameter (with role)"
 
-run_cmd "echo 'test-value-stdin' | $PARAMS2ENV create --path '/params2env-test/string-param-stdin' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "echo 'test-value-stdin' | $PARAMS2ENV create --path '/params2env-test/string-param-stdin' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, via stdin)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-stdin' --region '${PRIMARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-stdin' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Read String parameter created via stdin"
 
 run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param-no-role' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
@@ -688,9 +619,8 @@ long_param_name="/params2env-test/$(printf 'a%.0s' {1..2000})"
 run_cmd_expect_fail "$PARAMS2ENV create --path '$long_param_name' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with very long name (should fail)"
 
-echo -e "\n${GREEN}=== Cleanup ===${NC}"
+echo -e "\n${GREEN}=== Testing Delete ===${NC}"
 
-echo -e "${YELLOW}Cleaning up SSM parameters...${NC}"
 for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2" "/params2env-test/special-chars"; do
     run_cmd "$PARAMS2ENV delete --path '$param' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
         "Delete parameter: $param" || true
@@ -701,9 +631,6 @@ if [ "$USE_CUSTOM_KMS" = true ]; then
         "Delete SecureString parameter (custom key)" || true
 fi
 
-echo -e "\n${YELLOW}Cleaning up test files...${NC}"
-rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template
-
-cleanup_iam
+cleanup
 
 echo -e "\n${GREEN}Integration tests completed!${NC}"
