@@ -5,18 +5,15 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
 	"github.com/wombelix/params2env/internal/validation"
-	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
@@ -31,6 +28,7 @@ var (
 
 var modifyCmd = &cobra.Command{
 	Use:   "modify",
+	Args:  cobra.NoArgs,
 	Short: "Modify an existing parameter in SSM Parameter Store",
 	Long: `Modify an existing parameter in SSM Parameter Store.
 
@@ -53,30 +51,39 @@ Examples:
 	RunE:    runModify,
 }
 
-func validateModifyFlags(cmd *cobra.Command, args []string) error {
+func validateModifyFlags(_ *cobra.Command, _ []string) error {
 	if modifyPath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
-	if err := validation.ValidateParameterPath(modifyPath); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(modifyRegion); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(modifyReplica); err != nil {
-		return fmt.Errorf("invalid replica region: %w", err)
-	}
-
-	if err := validation.ValidateRoleARN(modifyRole); err != nil {
+	err := validation.ValidateParameterPath(modifyPath)
+	if err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func runModify(cmd *cobra.Command, args []string) error {
+// validateModifyValues checks the values from flags and config after the merge.
+func validateModifyValues() error {
+	err := validation.ValidateRegion(modifyRegion)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateRegion(modifyReplica)
+	if err != nil {
+		return fmt.Errorf("invalid replica region: %w", err)
+	}
+
+	err = validation.ValidateRoleARN(modifyRole)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func runModify(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -84,37 +91,46 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 	mergeModifyConfig(cfg)
 
-	if err := ensureModifyRegionIsSet(); err != nil {
+	err = validateModifyValues()
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegions(modifyRegion, modifyReplica); err != nil {
+	modifyRegion, err = resolveRegion(modifyRegion)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateRegions(modifyRegion, modifyReplica)
+	if err != nil {
 		return err
 	}
 
 	valueProvided := cmd.Flags().Changed("value")
 	if valueProvided && modifyValue == "" {
-		return fmt.Errorf("value cannot be empty")
+		return errors.New("value cannot be empty")
 	}
 
 	if !valueProvided {
-		value, err := readModifyValueInteractive()
+		modifyValue, err = readModifyValueInteractive()
 		if err != nil {
 			return fmt.Errorf("failed to read value: %w", err)
 		}
-		modifyValue = value
 		if modifyValue == "" {
-			return fmt.Errorf("value cannot be empty")
+			return errors.New("value cannot be empty")
 		}
 	}
 
-	if err := modifyInPrimaryRegion(); err != nil {
+	ctx := cmd.Context()
+	err = modifyInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if modifyReplica != "" {
-		if err := modifyInReplicaRegion(); err != nil {
-			return err
+		err = modifyInReplicaRegion(ctx)
+		if err != nil {
+			return fmt.Errorf("parameter '%s' was modified in region '%s' but not in replica region '%s': %w", modifyPath, modifyRegion, modifyReplica, err)
 		}
 	}
 
@@ -123,7 +139,7 @@ func runModify(cmd *cobra.Command, args []string) error {
 
 func readModifyValueInteractive() (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return readModifyFromStdin()
+		return readAllFromStdin()
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
@@ -133,17 +149,6 @@ func readModifyValueInteractive() (string, error) {
 		return "", fmt.Errorf("failed to read value: %w", err)
 	}
 	return string(value), nil
-}
-
-func readModifyFromStdin() (string, error) {
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read from stdin: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
 }
 
 func mergeModifyConfig(cfg *config.Config) {
@@ -161,26 +166,14 @@ func mergeModifyConfig(cfg *config.Config) {
 	}
 }
 
-func ensureModifyRegionIsSet() error {
-	if modifyRegion == "" {
-		if modifyRegion = os.Getenv("AWS_REGION"); modifyRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(modifyRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
-}
-
-func modifyInPrimaryRegion() error {
-	ctx := context.Background()
+func modifyInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, modifyRegion, modifyRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
 	}
 
-	if err := client.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc); err != nil {
+	err = client.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in region '%s'", modifyPath, modifyRegion)
 		}
@@ -191,14 +184,14 @@ func modifyInPrimaryRegion() error {
 	return nil
 }
 
-func modifyInReplicaRegion() error {
-	ctx := context.Background()
+func modifyInReplicaRegion(ctx context.Context) error {
 	replicaClient, err := aws.NewClient(ctx, modifyReplica, modifyRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
 	}
 
-	if err := replicaClient.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc); err != nil {
+	err = replicaClient.ModifyParameter(ctx, modifyPath, modifyValue, modifyDesc)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in replica region '%s'", modifyPath, modifyReplica)
 		}
@@ -210,13 +203,19 @@ func modifyInReplicaRegion() error {
 }
 
 func init() {
+	registerModifyFlags()
+}
+
+// registerModifyFlags registers the flags of the modify command.
+func registerModifyFlags() {
 	modifyCmd.Flags().StringVar(&modifyPath, "path", "", "Parameter path (required)")
 	modifyCmd.Flags().StringVar(&modifyValue, "value", "", "Parameter value (optional, can be provided via stdin or interactive prompt)")
 	modifyCmd.Flags().StringVar(&modifyDesc, "description", "", "Parameter description")
-	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	modifyCmd.Flags().StringVar(&modifyRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	modifyCmd.Flags().StringVar(&modifyRole, "role", "", "AWS role ARN to assume (optional)")
 	modifyCmd.Flags().StringVar(&modifyReplica, "replica", "", "Region to replicate the parameter to")
-	if err := modifyCmd.MarkFlagRequired("path"); err != nil {
+	err := modifyCmd.MarkFlagRequired("path")
+	if err != nil {
 		panic(err)
 	}
 }

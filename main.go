@@ -8,15 +8,35 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/wombelix/params2env/cmd"
 )
 
+// commandTimeout limits a whole run, including all AWS calls.
+const commandTimeout = 5 * time.Minute
+
 func main() {
-	if err := cmd.Execute(); err != nil {
+	os.Exit(run())
+}
+
+// run executes the command and returns the exit code.
+// The deferred calls run before main calls os.Exit.
+func run() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+
+	err := cmd.Execute(ctx)
+	if err != nil {
 		slog.Error("Error executing command", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

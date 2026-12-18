@@ -33,10 +33,21 @@ func TestValidateParameterPath(t *testing.T) {
 			errMsg:  "parameter path cannot be empty",
 		},
 		{
+			name:    "valid flat name",
+			path:    "MyParam_1.0-test",
+			wantErr: false,
+		},
+		{
+			name:    "flat name with invalid characters",
+			path:    "My$Param",
+			wantErr: true,
+			errMsg:  "invalid parameter path format",
+		},
+		{
 			name:    "no leading slash",
 			path:    "test/param",
 			wantErr: true,
-			errMsg:  "parameter path must start with '/'",
+			errMsg:  "parameter path with '/' must start with '/'",
 		},
 		{
 			name:    "trailing slash",
@@ -93,6 +104,17 @@ func TestValidateRegion(t *testing.T) {
 			name:    "valid ap-southeast-2",
 			region:  "ap-southeast-2",
 			wantErr: false,
+		},
+		{
+			name:    "valid eusc-de-east-1",
+			region:  "eusc-de-east-1",
+			wantErr: false,
+		},
+		{
+			name:    "prefix too long",
+			region:  "abcde-east-1",
+			wantErr: true,
+			errMsg:  "invalid region format",
 		},
 		{
 			name:    "empty region",
@@ -155,6 +177,38 @@ func TestValidateKMSKey(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "valid multi-Region key ID",
+			key:     "mrk-1234abcd12ab34cd56ef1234567890ab",
+			wantErr: false,
+		},
+		{
+			name:    "valid multi-Region key ARN",
+			key:     "arn:aws:kms:us-east-2:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+			wantErr: false,
+		},
+		{
+			name:    "valid alias ARN",
+			key:     "arn:aws:kms:us-east-1:123456789012:alias/my-key",
+			wantErr: false,
+		},
+		{
+			name:    "valid eusc key ARN",
+			key:     "arn:aws-eusc:kms:eusc-de-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+			wantErr: false,
+		},
+		{
+			name:    "multi-Region key ID too short",
+			key:     "mrk-1234abcd",
+			wantErr: true,
+			errMsg:  "invalid KMS key format",
+		},
+		{
+			name:    "unsupported partition",
+			key:     "arn:aws-cn:kms:cn-north-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+			wantErr: true,
+			errMsg:  "invalid KMS key format",
+		},
+		{
 			name:    "empty key",
 			key:     "",
 			wantErr: false,
@@ -214,6 +268,17 @@ func TestValidateRoleARN(t *testing.T) {
 			name:    "valid role ARN with special chars",
 			arn:     "arn:aws:iam::123456789012:role/test.role@123",
 			wantErr: false,
+		},
+		{
+			name:    "valid eusc role ARN",
+			arn:     "arn:aws-eusc:iam::123456789012:role/test-role",
+			wantErr: false,
+		},
+		{
+			name:    "unsupported partition",
+			arn:     "arn:aws-us-gov:iam::123456789012:role/test-role",
+			wantErr: true,
+			errMsg:  "invalid role ARN format",
 		},
 		{
 			name:    "empty ARN",

@@ -6,16 +6,19 @@ package cmd
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/aws/smithy-go"
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
 	"github.com/wombelix/params2env/internal/validation"
-	"github.com/spf13/cobra"
 )
 
 var (
@@ -28,23 +31,29 @@ var (
 	readEnvName           string
 	readFormat            string
 	readFormatExplicitSet bool
+	readUpperExplicitSet  bool
 )
 
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 type paramOutput struct {
-	name  string
-	value string
+	name   string
+	value  string
+	path   string
+	region string
 }
 
 var readCmd = &cobra.Command{
 	Use:   "read",
+	Args:  cobra.NoArgs,
 	Short: "Read a parameter from SSM Parameter Store",
 	Long: `Read a parameter from SSM Parameter Store.
 
 The parameter value will be printed to stdout in the format:
-export PARAM="value"
+export PARAM='value'
 
 Output formats:
-  env (default): export KEY="value" - for shell sourcing
+  env (default): export KEY='value' - for shell sourcing
   github-env:    KEY=value - for GitHub Actions with automatic masking
 
 Examples:
@@ -66,28 +75,12 @@ Examples:
 	RunE:    runRead,
 }
 
-func validateReadFlags(cmd *cobra.Command, args []string) error {
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		return fmt.Errorf("failed to load configuration: %w", err)
-	}
-
-	if readPath == "" && (cfg == nil || len(cfg.Params) == 0) {
-		return fmt.Errorf("required flag \"path\" not set")
-	}
-
+func validateReadFlags(cmd *cobra.Command, _ []string) error {
 	if readPath != "" {
-		if err := validation.ValidateParameterPath(readPath); err != nil {
+		err := validation.ValidateParameterPath(readPath)
+		if err != nil {
 			return err
 		}
-	}
-
-	if err := validation.ValidateRegion(readRegion); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRoleARN(readRole); err != nil {
-		return err
 	}
 
 	if readFormat != "env" && readFormat != "github-env" {
@@ -95,45 +88,89 @@ func validateReadFlags(cmd *cobra.Command, args []string) error {
 	}
 
 	readFormatExplicitSet = cmd.Flags().Changed("format")
-
-	effectiveFormat := readFormat
-	if !readFormatExplicitSet && cfg != nil && cfg.Format != "" {
-		effectiveFormat = cfg.Format
-	}
-
-	effectiveFile := readFile
-	if readFile == "" && cfg != nil && cfg.File != "" {
-		effectiveFile = cfg.File
-	}
-
-	if effectiveFormat == "github-env" && effectiveFile == "" && os.Getenv("GITHUB_ENV") == "" {
-		return fmt.Errorf("github-env format requires --file or GITHUB_ENV environment variable")
-	}
+	readUpperExplicitSet = cmd.Flags().Changed("upper")
 
 	return nil
 }
 
-func runRead(cmd *cobra.Command, args []string) error {
+func runRead(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
 
-	if readPath == "" && cfg != nil && len(cfg.Params) > 0 {
-		return handleConfigParameters(cfg)
+	// Both read paths use the merged values. Flags win over config.
+	mergeReadConfig(cfg)
+
+	err = validateReadValues(cfg)
+	if err != nil {
+		return err
 	}
 
-	return handleSingleParameter(cfg)
+	if readPath == "" && (cfg == nil || len(cfg.Params) == 0) {
+		return errors.New("required flag \"path\" not set")
+	}
+
+	if readFormat == "github-env" && readFile == "" && os.Getenv("GITHUB_ENV") == "" {
+		return errors.New("github-env format requires --file or GITHUB_ENV environment variable")
+	}
+
+	ctx := cmd.Context()
+	if readPath == "" {
+		return handleConfigParameters(ctx, cfg)
+	}
+
+	return handleSingleParameter(ctx, cfg)
 }
 
-func handleConfigParameters(cfg *config.Config) error {
-	if !readFormatExplicitSet && cfg.Format != "" {
-		readFormat = cfg.Format
+// validateReadValues checks the values from flags and config after the merge.
+func validateReadValues(cfg *config.Config) error {
+	err := validation.ValidateRegion(readRegion)
+	if err != nil {
+		return err
 	}
 
-	var outputs []paramOutput
+	err = validation.ValidateRoleARN(readRole)
+	if err != nil {
+		return err
+	}
+
+	if cfg == nil {
+		return nil
+	}
 	for _, param := range cfg.Params {
-		value, err := getParameterValue(param.Name, param.Region, cfg.Region)
+		err = validation.ValidateRegion(param.Region)
+		if err != nil {
+			return fmt.Errorf("parameter %s: %w", param.Name, err)
+		}
+	}
+	return nil
+}
+
+func handleConfigParameters(ctx context.Context, cfg *config.Config) error {
+	var outputs []paramOutput
+	// One client per Region, so a role is assumed once per Region.
+	clients := map[string]*aws.Client{}
+	for _, param := range cfg.Params {
+		region := param.Region
+		if region == "" {
+			region = readRegion
+		}
+		region, err := resolveRegion(region)
+		if err != nil {
+			return err
+		}
+
+		client, found := clients[region]
+		if !found {
+			client, err = aws.NewClient(ctx, region, readRole)
+			if err != nil {
+				return fmt.Errorf("failed to create AWS client: %w", err)
+			}
+			clients[region] = client
+		}
+
+		value, err := getParameterValue(ctx, client, param.Name, region)
 		if err != nil {
 			return err
 		}
@@ -142,21 +179,28 @@ func handleConfigParameters(cfg *config.Config) error {
 			maskValue(value)
 		}
 
-		name := formatEnvName(param.Name, param.Env, cfg)
-		outputs = append(outputs, paramOutput{name: name, value: value})
+		name, err := formatEnvName(param.Name, param.Env, cfg)
+		if err != nil {
+			return err
+		}
+		outputs = append(outputs, paramOutput{name: name, value: value, path: param.Name, region: region})
 	}
 
-	return writeOutput(outputs, cfg.Params, cfg)
+	return writeOutput(outputs)
 }
 
-func handleSingleParameter(cfg *config.Config) error {
-	mergeReadConfig(cfg)
-
-	if err := ensureReadRegionIsSet(); err != nil {
+func handleSingleParameter(ctx context.Context, cfg *config.Config) error {
+	region, err := resolveRegion(readRegion)
+	if err != nil {
 		return err
 	}
 
-	value, err := getParameterValue(readPath, readRegion, "")
+	client, err := aws.NewClient(ctx, region, readRole)
+	if err != nil {
+		return fmt.Errorf("failed to create AWS client: %w", err)
+	}
+
+	value, err := getParameterValue(ctx, client, readPath, region)
 	if err != nil {
 		return err
 	}
@@ -165,17 +209,24 @@ func handleSingleParameter(cfg *config.Config) error {
 		maskValue(value)
 	}
 
-	name := formatEnvName(readPath, readEnvName, cfg)
-	outputs := []paramOutput{{name: name, value: value}}
+	name, err := formatEnvName(readPath, readEnvName, cfg)
+	if err != nil {
+		return err
+	}
+	outputs := []paramOutput{{name: name, value: value, path: readPath, region: region}}
 
-	return writeOutput(outputs, []config.ParamConfig{{Name: readPath}}, cfg)
+	return writeOutput(outputs)
 }
 
 // maskValue prints ::add-mask:: commands for GitHub Actions.
+// Outside GitHub Actions it prints nothing, because the command would show the secret.
 // For multi-line values, each line is masked separately.
 // https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#masking-a-value-in-a-log
 func maskValue(value string) {
-	for _, line := range strings.Split(value, "\n") {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return
+	}
+	for line := range strings.SplitSeq(value, "\n") {
 		if line != "" {
 			fmt.Printf("::add-mask::%s\n", line)
 		}
@@ -201,46 +252,13 @@ func mergeReadConfig(cfg *config.Config) {
 	if !readFormatExplicitSet && cfg.Format != "" {
 		readFormat = cfg.Format
 	}
-	if cfg.Upper != nil && !readUpper {
+	if !readUpperExplicitSet && cfg.Upper != nil {
 		readUpper = *cfg.Upper
 	}
 }
 
-func ensureReadRegionIsSet() error {
-	if readRegion == "" {
-		if readRegion = os.Getenv("AWS_REGION"); readRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(readRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
-}
-
-func getParameterValue(paramName, paramRegion, defaultRegion string) (string, error) {
-	region := paramRegion
-	if region == "" {
-		region = defaultRegion
-	}
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-		if region != "" {
-			if err := validation.ValidateRegion(region); err != nil {
-				return "", fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-			}
-		}
-	}
-	if region == "" {
-		return "", fmt.Errorf("AWS region must be specified via config, --region, or AWS_REGION environment variable")
-	}
-
-	ctx := context.Background()
-	client, err := aws.NewClient(ctx, region, readRole)
-	if err != nil {
-		return "", fmt.Errorf("failed to create AWS client: %w", err)
-	}
-
+// getParameterValue reads one parameter. The region is used in error messages.
+func getParameterValue(ctx context.Context, client *aws.Client, paramName, region string) (string, error) {
 	value, err := client.GetParameter(ctx, paramName)
 	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
@@ -249,7 +267,9 @@ func getParameterValue(paramName, paramRegion, defaultRegion string) (string, er
 		if errors.Is(err, aws.ErrNoAccess) {
 			return "", fmt.Errorf("access denied to parameter '%s' in region '%s': check IAM permissions", paramName, region)
 		}
-		if strings.Contains(err.Error(), "throttl") {
+		var apiErr smithy.APIError
+		isAPIError := errors.As(err, &apiErr)
+		if isAPIError && apiErr.ErrorCode() == "ThrottlingException" {
 			return "", fmt.Errorf("request throttled for parameter '%s' in region '%s': try again later", paramName, region)
 		}
 		return "", fmt.Errorf("failed to get parameter '%s' from region '%s': %w", paramName, region, err)
@@ -258,43 +278,48 @@ func getParameterValue(paramName, paramRegion, defaultRegion string) (string, er
 	return value, nil
 }
 
-func formatEnvName(paramPath, envName string, cfg *config.Config) string {
+func formatEnvName(paramPath, envName string, cfg *config.Config) (string, error) {
 	name := envName
 	if name == "" {
+		// Derived names may contain characters a shell rejects.
 		name = filepath.Base(paramPath)
-	}
+		name = strings.NewReplacer("-", "_", ".", "_").Replace(name)
 
-	if readPrefix != "" {
-		name = readPrefix + "_" + name
-	} else if cfg != nil && cfg.EnvPrefix != "" {
-		name = cfg.EnvPrefix + "_" + name
+		// An explicit name is final, so only derived names get the prefix.
+		if readPrefix != "" {
+			name = readPrefix + "_" + name
+		} else if cfg != nil && cfg.EnvPrefix != "" {
+			name = cfg.EnvPrefix + "_" + name
+		}
 	}
 
 	if readUpper {
 		name = strings.ToUpper(name)
 	}
 
-	return name
-}
-
-func writeOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
-	if readFormat == "github-env" {
-		return writeGithubEnvOutput(outputs, cfg)
+	if !envNamePattern.MatchString(name) {
+		return "", fmt.Errorf("invalid environment variable name %q: must match %s", name, envNamePattern)
 	}
-	return writeEnvOutput(outputs, params, cfg)
+	return name, nil
 }
 
-func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
+func writeOutput(outputs []paramOutput) error {
+	if readFormat == "github-env" {
+		return writeGithubEnvOutput(outputs)
+	}
+	return writeEnvOutput(outputs)
+}
+
+func writeGithubEnvOutput(outputs []paramOutput) error {
 	var fileContent []string
 
 	for _, out := range outputs {
-		if strings.Contains(out.value, "\n") {
-			// Multi-line value: EOF syntax
-			fileContent = append(fileContent, fmt.Sprintf("%s<<EOF\n%sEOF", out.name, out.value))
-		} else {
-			// Single-line value: normal KEY=value
-			fileContent = append(fileContent, fmt.Sprintf("%s=%s", out.name, out.value))
+		delimiter := "ghadelimiter_" + rand.Text()
+		entry, err := githubEnvEntry(out.name, out.value, delimiter)
+		if err != nil {
+			return err
 		}
+		fileContent = append(fileContent, entry)
 	}
 
 	outputFile := readFile
@@ -308,37 +333,73 @@ func writeGithubEnvOutput(outputs []paramOutput, cfg *config.Config) error {
 	return nil
 }
 
-func writeEnvOutput(outputs []paramOutput, params []config.ParamConfig, cfg *config.Config) error {
-	if readFile == "" && cfg != nil {
-		readFile = cfg.File
+// githubEnvEntry formats one GITHUB_ENV entry. Multi-line values use the
+// delimiter syntax, which needs the delimiter on its own line.
+// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#multiline-strings
+func githubEnvEntry(name, value, delimiter string) (string, error) {
+	if !strings.Contains(value, "\n") {
+		return name + "=" + value, nil
 	}
 
+	// Same check as actions/toolkit, so a value cannot end the block early.
+	if strings.Contains(value, delimiter) {
+		return "", fmt.Errorf("value of %s contains the delimiter %q", name, delimiter)
+	}
+
+	if !strings.HasSuffix(value, "\n") {
+		value += "\n"
+	}
+	return name + "<<" + delimiter + "\n" + value + delimiter, nil
+}
+
+func writeEnvOutput(outputs []paramOutput) error {
 	// Build output in shell export format
 	var lines []string
 	for _, out := range outputs {
-		lines = append(lines, fmt.Sprintf("export %s=%q", out.name, out.value))
+		lines = append(lines, fmt.Sprintf("export %s=%s", out.name, shellQuote(out.value)))
 	}
 	output := strings.Join(lines, "\n") + "\n"
 
 	if readFile != "" {
 		dir := filepath.Dir(readFile)
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		err := os.MkdirAll(dir, 0700)
+		if err != nil {
 			return fmt.Errorf("failed to create directory %s: %w", dir, err)
 		}
 
-		for _, param := range params {
-			fmt.Printf("Reading parameter '%s' from region '%s'\n", param.Name, readRegion)
+		for _, out := range outputs {
+			fmt.Fprintf(os.Stderr, "Reading parameter '%s' from region '%s'\n", out.path, out.region)
 		}
 
-		return appendToFile(readFile, output)
+		return overwriteFile(readFile, output)
 	}
 
 	fmt.Print(output)
 	return nil
 }
 
+// shellQuote wraps value in POSIX single quotes, so a shell does not expand it.
+func shellQuote(value string) string {
+	escaped := strings.ReplaceAll(value, "'", `'\''`)
+	return "'" + escaped + "'"
+}
+
+func overwriteFile(filename, content string) error {
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600) //nolint:gosec // G304: output path is chosen by the user
+	if err != nil {
+		return fmt.Errorf("failed to open file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	_, err = file.WriteString(content)
+	if err != nil {
+		return fmt.Errorf("failed to write to file: %w", err)
+	}
+	return nil
+}
+
 func appendToFile(filename, content string) error {
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(filename, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600) //nolint:gosec // G304: output path is chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
 	}
@@ -352,12 +413,17 @@ func appendToFile(filename, content string) error {
 }
 
 func init() {
+	registerReadFlags()
+}
+
+// registerReadFlags registers the flags of the read command.
+func registerReadFlags() {
 	readCmd.Flags().StringVar(&readPath, "path", "", "Parameter path (required if no parameters defined in config)")
-	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	readCmd.Flags().StringVar(&readRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	readCmd.Flags().StringVar(&readRole, "role", "", "AWS role ARN to assume (optional)")
 	readCmd.Flags().StringVar(&readFile, "file", "", "File to write to (optional)")
 	readCmd.Flags().BoolVar(&readUpper, "upper", true, "Convert env var name to uppercase")
-	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var name")
+	readCmd.Flags().StringVar(&readPrefix, "env-prefix", "", "Prefix for env var names derived from the path")
 	readCmd.Flags().StringVar(&readEnvName, "env", "", "Environment variable name")
 	readCmd.Flags().StringVar(&readFormat, "format", "env", "Output format: 'env' or 'github-env'")
 }

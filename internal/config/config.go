@@ -7,8 +7,10 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,13 +18,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ErrInvalidConfig wraps all errors from Validate.
 var ErrInvalidConfig = errors.New("invalid configuration")
 
+// Config holds the settings of a config file.
 type Config struct {
 	Region    string        `yaml:"region,omitempty"`
 	Replica   string        `yaml:"replica,omitempty"`
-	Prefix    string        `yaml:"prefix,omitempty"`
-	Output    string        `yaml:"output,omitempty"`
 	File      string        `yaml:"file,omitempty"`
 	Upper     *bool         `yaml:"upper,omitempty"`
 	EnvPrefix string        `yaml:"env_prefix,omitempty"`
@@ -32,22 +34,19 @@ type Config struct {
 	Params    []ParamConfig `yaml:"params,omitempty"`
 }
 
+// ParamConfig is one entry of the params list in a config file.
 type ParamConfig struct {
 	Name   string `yaml:"name"`
 	Env    string `yaml:"env,omitempty"`
 	Region string `yaml:"region,omitempty"`
-	Output string `yaml:"output,omitempty"`
 }
 
+// Validate checks that each param has a name and that format is empty, env or github-env.
 func (c *Config) Validate() error {
 	for i, param := range c.Params {
 		if param.Name == "" {
 			return fmt.Errorf("%w: parameter at index %d missing name", ErrInvalidConfig, i)
 		}
-	}
-
-	if c.Output != "" && c.Output != "env" && c.Output != "file" {
-		return fmt.Errorf("%w: invalid output format %q (must be 'env' or 'file')", ErrInvalidConfig, c.Output)
 	}
 
 	if c.Format != "" && c.Format != "env" && c.Format != "github-env" {
@@ -57,36 +56,68 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// Loads config from ~/.params2env.yaml then ./.params2env.yaml (local wins).
+// LoadConfig loads ~/.params2env.yaml, then ./.params2env.yaml. Local values win.
 func LoadConfig() (*Config, error) {
 	var cfg Config
 
 	home, err := os.UserHomeDir()
 	if err == nil {
-		homeConfig := filepath.Join(home, ".params2env.yaml")
-		if fileExists(homeConfig) {
-			if err := loadFile(homeConfig, &cfg); err != nil {
-				return nil, fmt.Errorf("failed to load global config %s: %w", homeConfig, err)
-			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fmt.Errorf("invalid global config %s: %w", homeConfig, err)
-			}
+		err = loadGlobalConfig(filepath.Join(home, ".params2env.yaml"), &cfg)
+		if err != nil {
+			return nil, err
 		}
 	}
 
 	cwdConfig := ".params2env.yaml"
 	if fileExists(cwdConfig) {
 		localCfg := Config{}
-		if err := loadFile(cwdConfig, &localCfg); err != nil {
+		err = loadFile(cwdConfig, &localCfg)
+		if err != nil {
 			return nil, fmt.Errorf("failed to load local config %s: %w", cwdConfig, err)
 		}
-		if err := localCfg.Validate(); err != nil {
+		err = localCfg.Validate()
+		if err != nil {
 			return nil, fmt.Errorf("invalid local config %s: %w", cwdConfig, err)
+		}
+		warning := localConfigWarning(cwdConfig, &localCfg)
+		if warning != "" {
+			fmt.Fprintln(os.Stderr, warning)
 		}
 		mergeConfig(&cfg, &localCfg)
 	}
 
 	return &cfg, nil
+}
+
+// Skips without error when the file is missing.
+func loadGlobalConfig(filename string, cfg *Config) error {
+	if !fileExists(filename) {
+		return nil
+	}
+	err := loadFile(filename, cfg)
+	if err != nil {
+		return fmt.Errorf("failed to load global config %s: %w", filename, err)
+	}
+	err = cfg.Validate()
+	if err != nil {
+		return fmt.Errorf("invalid global config %s: %w", filename, err)
+	}
+	return nil
+}
+
+// A local config in an untrusted checkout can redirect output or assume a role.
+func localConfigWarning(filename string, cfg *Config) string {
+	var keys []string
+	if cfg.File != "" {
+		keys = append(keys, "file")
+	}
+	if cfg.Role != "" {
+		keys = append(keys, "role")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("warning: local config %s sets %s, use it only if you trust it", filename, strings.Join(keys, " and "))
 }
 
 func fileExists(filename string) bool {
@@ -95,11 +126,17 @@ func fileExists(filename string) bool {
 }
 
 func loadFile(filename string, cfg *Config) error {
-	data, err := os.ReadFile(filename)
+	data, err := os.ReadFile(filename) //nolint:gosec // G304: config path is chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to read config file %s: %w", sanitizeForLog(filename), err)
 	}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	err = decoder.Decode(cfg)
+	if errors.Is(err, io.EOF) {
+		return nil // empty file
+	}
+	if err != nil {
 		return fmt.Errorf("failed to parse YAML in %s: %w", sanitizeForLog(filename), err)
 	}
 	return nil
@@ -112,12 +149,6 @@ func mergeConfig(global, local *Config) {
 	}
 	if local.Replica != "" {
 		global.Replica = local.Replica
-	}
-	if local.Prefix != "" {
-		global.Prefix = local.Prefix
-	}
-	if local.Output != "" {
-		global.Output = local.Output
 	}
 	if local.File != "" {
 		global.File = local.File

@@ -5,17 +5,17 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
+	"github.com/aws/smithy-go"
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
 	"github.com/wombelix/params2env/internal/validation"
-	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
@@ -33,6 +33,7 @@ var (
 
 var createCmd = &cobra.Command{
 	Use:   "create",
+	Args:  cobra.NoArgs,
 	Short: "Create a new parameter in SSM Parameter Store",
 	Long: `Create a new parameter in SSM Parameter Store.
 
@@ -56,34 +57,44 @@ Examples:
 	RunE:    runCreate,
 }
 
-func validateCreateFlags(cmd *cobra.Command, args []string) error {
+func validateCreateFlags(_ *cobra.Command, _ []string) error {
 	if createPath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
-	if err := validation.ValidateParameterPath(createPath); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(createRegion); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(createReplica); err != nil {
-		return fmt.Errorf("invalid replica region: %w", err)
-	}
-
-	if err := validation.ValidateRoleARN(createRole); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateKMSKey(createKMS); err != nil {
+	err := validation.ValidateParameterPath(createPath)
+	if err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func runCreate(cmd *cobra.Command, args []string) error {
+// validateCreateValues checks the values from flags and config after the merge.
+func validateCreateValues() error {
+	err := validation.ValidateRegion(createRegion)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateRegion(createReplica)
+	if err != nil {
+		return fmt.Errorf("invalid replica region: %w", err)
+	}
+
+	err = validation.ValidateRoleARN(createRole)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateKMSKey(createKMS)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func runCreate(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -91,46 +102,79 @@ func runCreate(cmd *cobra.Command, args []string) error {
 
 	mergeCreateConfig(cfg)
 
-	if err := validateParameterType(); err != nil {
+	err = validateCreateValues()
+	if err != nil {
 		return err
 	}
 
-	if err := ensureRegionIsSet(); err != nil {
+	err = validateParameterType()
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegions(createRegion, createReplica); err != nil {
+	createRegion, err = resolveRegion(createRegion)
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateSecureStringRequirements(createType, createKMS); err != nil {
+	err = validation.ValidateRegions(createRegion, createReplica)
+	if err != nil {
 		return err
 	}
 
-	valueProvided := cmd.Flags().Changed("value")
-	if valueProvided && createValue == "" {
-		return fmt.Errorf("value cannot be empty")
+	err = validation.ValidateSecureStringRequirements(createType, createKMS)
+	if err != nil {
+		return err
 	}
 
-	if !valueProvided {
-		value, err := readValueInteractive(createType)
+	err = resolveCreateValue(cmd)
+	if err != nil {
+		return err
+	}
+
+	// Check the replica key before the first write.
+	var replicaKMSKeyID *string
+	if createReplica != "" && createKMS != "" {
+		replicaKMSKeyID, err = getReplicaKMSKeyID(createKMS, createReplica)
 		if err != nil {
-			return fmt.Errorf("failed to read value: %w", err)
-		}
-		createValue = value
-		if createValue == "" {
-			return fmt.Errorf("value cannot be empty")
+			return fmt.Errorf("failed to process KMS key for replica region: %w", err)
 		}
 	}
 
-	if err := createInPrimaryRegion(); err != nil {
+	ctx := cmd.Context()
+	err = createInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if createReplica != "" {
-		if err := createInReplicaRegion(); err != nil {
-			return err
+		err = createInReplicaRegion(ctx, replicaKMSKeyID)
+		if err != nil {
+			return fmt.Errorf("parameter '%s' was created in region '%s' but not in replica region '%s': %w", createPath, createRegion, createReplica, err)
 		}
+	}
+
+	return nil
+}
+
+// resolveCreateValue reads the value from stdin if the flag is not set.
+func resolveCreateValue(cmd *cobra.Command) error {
+	valueProvided := cmd.Flags().Changed("value")
+	if valueProvided && createValue == "" {
+		return errors.New("value cannot be empty")
+	}
+
+	if valueProvided {
+		return nil
+	}
+
+	var err error
+	createValue, err = readValueInteractive(createType)
+	if err != nil {
+		return fmt.Errorf("failed to read value: %w", err)
+	}
+	if createValue == "" {
+		return errors.New("value cannot be empty")
 	}
 
 	return nil
@@ -138,7 +182,7 @@ func runCreate(cmd *cobra.Command, args []string) error {
 
 func readValueInteractive(paramType string) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return readFromStdin()
+		return readAllFromStdin()
 	}
 
 	if paramType == aws.ParameterTypeSecureString {
@@ -152,25 +196,7 @@ func readValueInteractive(paramType string) (string, error) {
 	}
 
 	fmt.Fprint(os.Stderr, "Enter parameter value: ")
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read value: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
-}
-
-func readFromStdin() (string, error) {
-	reader := bufio.NewReader(os.Stdin)
-	value, err := reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", fmt.Errorf("failed to read from stdin: %w", err)
-	}
-	value = strings.TrimSuffix(value, "\n")
-	value = strings.TrimSuffix(value, "\r")
-	return value, nil
+	return readLineFromStdin()
 }
 
 func mergeCreateConfig(cfg *config.Config) {
@@ -201,20 +227,7 @@ func validateParameterType() error {
 	return nil
 }
 
-func ensureRegionIsSet() error {
-	if createRegion == "" {
-		if createRegion = os.Getenv("AWS_REGION"); createRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(createRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
-}
-
-func createInPrimaryRegion() error {
-	ctx := context.Background()
+func createInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, createRegion, createRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
@@ -225,7 +238,8 @@ func createInPrimaryRegion() error {
 		kmsKeyID = &createKMS
 	}
 
-	if err := client.CreateParameter(ctx, createPath, createValue, createDesc, createType, kmsKeyID, createOverwrite); err != nil {
+	err = client.CreateParameter(ctx, createPath, createValue, createDesc, createType, kmsKeyID, createOverwrite)
+	if err != nil {
 		return fmt.Errorf("failed to create parameter: %w", err)
 	}
 
@@ -233,24 +247,18 @@ func createInPrimaryRegion() error {
 	return nil
 }
 
-func createInReplicaRegion() error {
-	ctx := context.Background()
+// replicaKMSKeyID is nil when no KMS key is set.
+func createInReplicaRegion(ctx context.Context, replicaKMSKeyID *string) error {
 	replicaClient, err := aws.NewClient(ctx, createReplica, createRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
 	}
 
-	var replicaKMSKeyID *string
-	if createKMS != "" {
-		var err error
-		replicaKMSKeyID, err = getReplicaKMSKeyID(createKMS, createReplica)
-		if err != nil {
-			return fmt.Errorf("failed to process KMS key for replica region: %w", err)
-		}
-	}
-
-	if err := replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite); err != nil {
-		if replicaKMSKeyID != nil && strings.Contains(err.Error(), "KMS") {
+	err = replicaClient.CreateParameter(ctx, createPath, createValue, createDesc, createType, replicaKMSKeyID, createOverwrite)
+	if err != nil {
+		var apiErr smithy.APIError
+		isAPIError := errors.As(err, &apiErr)
+		if replicaKMSKeyID != nil && isAPIError && apiErr.ErrorCode() == "InvalidKeyId" {
 			return fmt.Errorf("failed to create parameter in replica region: %w\nHint: if using a single-region KMS key, create a key in the replica region and run separate create commands for each region", err)
 		}
 		return fmt.Errorf("failed to create parameter in replica region: %w", err)
@@ -260,47 +268,52 @@ func createInReplicaRegion() error {
 	return nil
 }
 
-// For aliases or key IDs, returns input unchanged. For ARNs, builds a new ARN for the replica region.
+// getReplicaKMSKeyID returns the KMS key to use in the replica Region.
+// Aliases and multi-Region key IDs are returned unchanged.
+// An alias ARN or a multi-Region key ARN gets the replica Region.
+// Single-Region keys exist in one Region only, so they return an error.
+// The key format was already checked by validation.ValidateKMSKey.
 func getReplicaKMSKeyID(kmsKeyID, replicaRegion string) (*string, error) {
+	singleRegionErr := fmt.Errorf("KMS key %s is a single-Region key and does not exist in region %s: use an alias or a multi-Region key (mrk-)", kmsKeyID, replicaRegion)
+
 	if !strings.HasPrefix(kmsKeyID, "arn:") {
-		return &kmsKeyID, nil
+		if strings.HasPrefix(kmsKeyID, "alias/") || strings.HasPrefix(kmsKeyID, "mrk-") {
+			return &kmsKeyID, nil
+		}
+		return nil, singleRegionErr
 	}
 
+	// Format: arn:partition:kms:region:account:resource
 	arnParts := strings.Split(kmsKeyID, ":")
 	if len(arnParts) != 6 {
 		return nil, fmt.Errorf("invalid KMS ARN format: %s", kmsKeyID)
 	}
 
-	if arnParts[0] != "arn" || arnParts[1] != "aws" || arnParts[2] != "kms" {
-		return nil, fmt.Errorf("invalid KMS ARN format: %s", kmsKeyID)
+	// An alias exists per Region, so the replica Region needs its own alias ARN.
+	resource := arnParts[5]
+	isAlias := strings.HasPrefix(resource, "alias/")
+	isMultiRegionKey := strings.HasPrefix(resource, "key/mrk-")
+	if !isAlias && !isMultiRegionKey {
+		return nil, singleRegionErr
 	}
 
-	accountID := arnParts[4]
-	if accountID == "" {
-		return nil, fmt.Errorf("missing account ID in KMS ARN: %s", kmsKeyID)
-	}
-
-	keyPart := arnParts[5]
-	if !strings.HasPrefix(keyPart, "key/") {
-		return nil, fmt.Errorf("invalid key format in KMS ARN: %s", kmsKeyID)
-	}
-
-	keyID := strings.TrimPrefix(keyPart, "key/")
-	if keyID == "" {
-		return nil, fmt.Errorf("missing key ID in KMS ARN: %s", kmsKeyID)
-	}
-
-	replicaARN := fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", replicaRegion, accountID, keyID)
+	arnParts[3] = replicaRegion
+	replicaARN := strings.Join(arnParts, ":")
 	return &replicaARN, nil
 }
 
 func init() {
+	registerCreateFlags()
+}
+
+// registerCreateFlags registers the flags of the create command.
+func registerCreateFlags() {
 	createCmd.Flags().StringVar(&createPath, "path", "", "Parameter path (required)")
 	createCmd.Flags().StringVar(&createValue, "value", "", "Parameter value (optional, can be provided via stdin or interactive prompt)")
 	createCmd.Flags().StringVar(&createType, "type", aws.ParameterTypeString, "Parameter type (String or SecureString)")
 	createCmd.Flags().StringVar(&createDesc, "description", "", "Parameter description")
 	createCmd.Flags().StringVar(&createKMS, "kms", "", "KMS key ID for SecureString parameters")
-	createCmd.Flags().StringVar(&createRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	createCmd.Flags().StringVar(&createRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	createCmd.Flags().StringVar(&createRole, "role", "", "AWS role ARN to assume (optional)")
 	createCmd.Flags().StringVar(&createReplica, "replica", "", "Region to replicate the parameter to")
 	createCmd.Flags().BoolVar(&createOverwrite, "overwrite", false, "Overwrite existing parameter")

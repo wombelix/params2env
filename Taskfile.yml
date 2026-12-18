@@ -21,6 +21,61 @@ tasks:
     cmds:
       - go test -v -cover ./...
 
+  test-race:
+    desc: Run tests with the race detector
+    cmds:
+      - go test -race ./...
+
+  lint:
+    desc: Run golangci-lint (same version as the pre-commit hook)
+    cmds:
+      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+
+  vuln:
+    desc: Run govulncheck (same version as CI)
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  check:
+    desc: Run all checks (vet, race tests, lint, vuln)
+    cmds:
+      - go vet ./...
+      - task: test-race
+      - task: lint
+      - task: vuln
+
+  # Defaults for the maintainer's test account. Values set in the shell win over task env.
+  # AWS_ACCOUNT_ID makes the script stop when the credentials belong to another account.
+  integration:
+    desc: Run the integration tests against AWS with the AWS managed key (needs AWS credentials)
+    deps: [build]
+    env:
+      AWS_ACCOUNT_ID: '992382418145'
+      PRIMARY_REGION: eu-central-1
+      SECONDARY_REGION: eu-west-1
+      ASSUME_YES: 'true'
+    cmds:
+      - ./tests/integration-tests.sh
+
+  integration:custom-key:
+    desc: Run the integration tests against AWS with a customer managed key (needs AWS credentials)
+    deps: [build]
+    env:
+      AWS_ACCOUNT_ID: '992382418145'
+      PRIMARY_REGION: eu-central-1
+      SECONDARY_REGION: eu-west-1
+      PRIMARY_KEY_ID: mrk-9888e66a1d1d4d4c8c92b2a3d3cd2b85
+      REPLICA_KEY_ID: mrk-9888e66a1d1d4d4c8c92b2a3d3cd2b85
+      ASSUME_YES: 'true'
+    cmds:
+      - ./tests/integration-tests.sh
+
+  integration:all:
+    desc: Run the integration tests with the AWS managed key, then with a customer managed key
+    cmds:
+      - task: integration
+      - task: integration:custom-key
+
   clean:
     desc: Clean up build artifacts
     cmds:
@@ -31,7 +86,6 @@ tasks:
     desc: Create release (Changelog, Git tag, push)
     cmds:
       - cz bump
-      # Push main branch with skip-ci to avoid triggering workflows
-      - git push origin main -o skip-ci
-      # Push tag (triggers sr.ht build git mirroring)
+      - git push origin main
+      # Push tag (triggers the release workflow)
       - git push origin --tags

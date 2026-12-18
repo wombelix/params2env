@@ -5,65 +5,32 @@
 package config
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 )
 
-type testEnv struct {
-	tmpDir   string
-	origHome string
-	origWd   string
-}
-
-func setupTestEnv(t *testing.T, prefix string) *testEnv {
-	tmpDir, err := os.MkdirTemp("", prefix)
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-
-	origWd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Failed to get current directory: %v", err)
-	}
-
-	return &testEnv{
-		tmpDir:   tmpDir,
-		origHome: origHome,
-		origWd:   origWd,
-	}
-}
-
-func (te *testEnv) cleanup(t *testing.T) {
-	if err := os.RemoveAll(te.tmpDir); err != nil {
-		t.Errorf("Failed to remove temp directory: %v", err)
-	}
-	if err := os.Setenv("HOME", te.origHome); err != nil {
-		t.Errorf("Failed to restore HOME environment variable: %v", err)
-	}
-	if err := os.Chdir(te.origWd); err != nil {
-		t.Errorf("Failed to change back to original directory: %v", err)
-	}
+// setupTestEnv sets HOME to a new temp dir and returns that dir.
+func setupTestEnv(t *testing.T) string {
+	t.Helper()
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	return tmpDir
 }
 
 func TestLoadConfig(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test")
-	t.Cleanup(func() { te.cleanup(t) })
+	tmpDir := setupTestEnv(t)
 
 	// Create test files
-	homeConfig := filepath.Join(te.tmpDir, ".params2env.yaml")
-	localConfig := filepath.Join(te.tmpDir, "work", ".params2env.yaml")
+	homeConfig := filepath.Join(tmpDir, ".params2env.yaml")
+	localConfig := filepath.Join(tmpDir, "work", ".params2env.yaml")
 
 	// Create home config
 	homeContent := []byte(`
 region: eu-central-1
 replica: eu-west-1
-prefix: /home/params
-output: env
 file: ~/.secrets
 upper: true
 env_prefix: HOME_
@@ -75,18 +42,19 @@ params:
     env: HOME_SECRET
     region: us-east-1
 `)
-	if err := os.WriteFile(homeConfig, homeContent, 0644); err != nil {
+	err := os.WriteFile(homeConfig, homeContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write home config: %v", err)
 	}
 
 	// Create local config directory and file
-	if err := os.MkdirAll(filepath.Join(te.tmpDir, "work"), 0755); err != nil {
+	err = os.MkdirAll(filepath.Join(tmpDir, "work"), 0750)
+	if err != nil {
 		t.Fatalf("Failed to create work dir: %v", err)
 	}
 
 	localContent := []byte(`
 region: us-west-2
-prefix: /local/params
 env_prefix: LOCAL_
 role: arn:aws:iam::123:role/local
 kms: alias/local-key
@@ -95,14 +63,13 @@ params:
   - name: /local/secret
     env: LOCAL_SECRET
 `)
-	if err := os.WriteFile(localConfig, localContent, 0644); err != nil {
+	err = os.WriteFile(localConfig, localContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write local config: %v", err)
 	}
 
 	// Change to work directory for test
-	if err := os.Chdir(filepath.Join(te.tmpDir, "work")); err != nil {
-		t.Fatalf("Failed to change to work directory: %v", err)
-	}
+	t.Chdir(filepath.Join(tmpDir, "work"))
 
 	// Test configuration loading
 	tests := []struct {
@@ -115,10 +82,8 @@ params:
 			want: &Config{
 				Region:    "us-west-2",                   // From local config
 				Replica:   "eu-west-1",                   // From home config
-				Prefix:    "/local/params",               // From local config
-				Output:    "env",                         // From home config
 				File:      "~/.secrets",                  // From home config
-				Upper:     boolPtr(true),                 // From home config
+				Upper:     new(true),                     // From home config
 				EnvPrefix: "LOCAL_",                      // From local config
 				Role:      "arn:aws:iam::123:role/local", // From local config
 				KMS:       "alias/local-key",             // From local config
@@ -149,13 +114,10 @@ params:
 }
 
 func TestLoadConfigNoFiles(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-nofiles")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Change to temp directory
-	if err := os.Chdir(te.tmpDir); err != nil {
-		t.Fatalf("Failed to change to temp directory: %v", err)
-	}
+	t.Chdir(tmpDir)
 
 	// Test loading with no config files
 	cfg, err := LoadConfig()
@@ -168,31 +130,31 @@ func TestLoadConfigNoFiles(t *testing.T) {
 }
 
 func TestLoadConfigInvalidYAML(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-invalid")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Create invalid config files
-	homeConfig := filepath.Join(te.tmpDir, ".params2env.yaml")
+	homeConfig := filepath.Join(tmpDir, ".params2env.yaml")
 
 	invalidContent := []byte(`
 region: [invalid yaml
 `)
-	if err := os.WriteFile(homeConfig, invalidContent, 0644); err != nil {
+	err := os.WriteFile(homeConfig, invalidContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write invalid home config: %v", err)
 	}
 
 	// Create work directory and local config
-	if err := os.MkdirAll(filepath.Join(te.tmpDir, "work"), 0755); err != nil {
+	err = os.MkdirAll(filepath.Join(tmpDir, "work"), 0750)
+	if err != nil {
 		t.Fatalf("Failed to create work directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(te.tmpDir, "work", ".params2env.yaml"), invalidContent, 0644); err != nil {
+	err = os.WriteFile(filepath.Join(tmpDir, "work", ".params2env.yaml"), invalidContent, 0600)
+	if err != nil {
 		t.Fatalf("Failed to write invalid local config: %v", err)
 	}
 
 	// Change to work directory
-	if err := os.Chdir(filepath.Join(te.tmpDir, "work")); err != nil {
-		t.Fatalf("Failed to change to work directory: %v", err)
-	}
+	t.Chdir(filepath.Join(tmpDir, "work"))
 
 	// Test loading invalid config - should now fail fast
 	cfg, err := LoadConfig()
@@ -205,9 +167,11 @@ region: [invalid yaml
 }
 
 func TestLoadConfigHomeError(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-	os.Unsetenv("HOME")
+	t.Setenv("HOME", "") // restores the old value after the test
+	err := os.Unsetenv("HOME")
+	if err != nil {
+		t.Fatalf("Failed to unset HOME: %v", err)
+	}
 
 	// Test loading config without HOME set
 	cfg, err := LoadConfig()
@@ -220,12 +184,12 @@ func TestLoadConfigHomeError(t *testing.T) {
 }
 
 func TestLoadConfigFilePermissionError(t *testing.T) {
-	te := setupTestEnv(t, "params2env-test-perms")
-	defer te.cleanup(t)
+	tmpDir := setupTestEnv(t)
 
 	// Create config file with no read permissions
-	configPath := filepath.Join(te.tmpDir, ".params2env.yaml")
-	if err := os.WriteFile(configPath, []byte("region: us-west-2"), 0000); err != nil {
+	configPath := filepath.Join(tmpDir, ".params2env.yaml")
+	err := os.WriteFile(configPath, []byte("region: us-west-2"), 0000)
+	if err != nil {
 		t.Fatalf("Failed to write config: %v", err)
 	}
 
@@ -251,10 +215,8 @@ func TestMergeConfig(t *testing.T) {
 			global: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -266,10 +228,8 @@ func TestMergeConfig(t *testing.T) {
 			local: &Config{
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
-				Prefix:    "/local",
-				Output:    "file",
 				File:      "./local.env",
-				Upper:     boolPtr(true),
+				Upper:     new(true),
 				EnvPrefix: "LOCAL_",
 				Role:      "arn:aws:iam::123:role/local",
 				KMS:       "alias/local-key",
@@ -281,10 +241,8 @@ func TestMergeConfig(t *testing.T) {
 			want: &Config{
 				Region:    "eu-central-1",
 				Replica:   "eu-west-1",
-				Prefix:    "/local",
-				Output:    "file",
 				File:      "./local.env",
-				Upper:     boolPtr(true),
+				Upper:     new(true),
 				EnvPrefix: "LOCAL_",
 				Role:      "arn:aws:iam::123:role/local",
 				KMS:       "alias/local-key",
@@ -299,10 +257,8 @@ func TestMergeConfig(t *testing.T) {
 			global: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -315,10 +271,8 @@ func TestMergeConfig(t *testing.T) {
 			want: &Config{
 				Region:    "us-west-2",
 				Replica:   "us-east-1",
-				Prefix:    "/global",
-				Output:    "env",
 				File:      "~/.env",
-				Upper:     boolPtr(false),
+				Upper:     new(false),
 				EnvPrefix: "GLOBAL_",
 				Role:      "arn:aws:iam::123:role/global",
 				KMS:       "alias/global-key",
@@ -386,6 +340,155 @@ func TestConfigFormatValidation(t *testing.T) {
 	}
 }
 
-func boolPtr(b bool) *bool {
-	return &b
+func TestLoadFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    Config
+		wantErr bool
+	}{
+		{
+			name:    "known keys",
+			content: "region: eu-central-1\nparams:\n  - name: /app/key\n    env: KEY\n",
+			want: Config{
+				Region: "eu-central-1",
+				Params: []ParamConfig{{Name: "/app/key", Env: "KEY"}},
+			},
+		},
+		{
+			name:    "empty file",
+			content: "",
+			want:    Config{},
+		},
+		{
+			name:    "unknown top-level key prefix",
+			content: "prefix: APP\n",
+			wantErr: true,
+		},
+		{
+			name:    "unknown top-level key output",
+			content: "output: stdout\n",
+			wantErr: true,
+		},
+		{
+			name:    "unknown param key tags",
+			content: "params:\n  - name: /app/key\n    tags:\n      Purpose: test\n",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), ".params2env.yaml")
+			err := os.WriteFile(path, []byte(tt.content), 0o600)
+			if err != nil {
+				t.Fatalf("Failed to write config: %v", err)
+			}
+
+			var got Config
+			err = loadFile(path, &got)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("loadFile() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("loadFile() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocalConfigWarning(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{
+			name: "no file and no role",
+			cfg:  Config{Region: "eu-west-1"},
+			want: "",
+		},
+		{
+			name: "file only",
+			cfg:  Config{File: ".env"},
+			want: "warning: local config .params2env.yaml sets file, use it only if you trust it",
+		},
+		{
+			name: "role only",
+			cfg:  Config{Role: "arn:aws:iam::123456789012:role/test"},
+			want: "warning: local config .params2env.yaml sets role, use it only if you trust it",
+		},
+		{
+			name: "file and role",
+			cfg:  Config{File: ".env", Role: "arn:aws:iam::123456789012:role/test"},
+			want: "warning: local config .params2env.yaml sets file and role, use it only if you trust it",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := localConfigWarning(".params2env.yaml", &tt.cfg)
+			if got != tt.want {
+				t.Errorf("localConfigWarning() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigLocalWarning(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "local config with role",
+			content: "role: arn:aws:iam::123456789012:role/test\n",
+			want:    "warning: local config .params2env.yaml sets role, use it only if you trust it\n",
+		},
+		{
+			name:    "local config without file and role",
+			content: "region: eu-west-1\n",
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			workDir := t.TempDir()
+			t.Chdir(workDir)
+			err := os.WriteFile(".params2env.yaml", []byte(tt.content), 0o600)
+			if err != nil {
+				t.Fatalf("Failed to write config: %v", err)
+			}
+
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatalf("os.Pipe() failed: %v", err)
+			}
+			origStderr := os.Stderr
+			os.Stderr = w
+			_, loadErr := LoadConfig()
+			os.Stderr = origStderr
+			err = w.Close()
+			if err != nil {
+				t.Fatalf("Failed to close pipe: %v", err)
+			}
+			output, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatalf("Failed to read stderr: %v", err)
+			}
+
+			if loadErr != nil {
+				t.Fatalf("LoadConfig() error = %v", loadErr)
+			}
+			if string(output) != tt.want {
+				t.Errorf("stderr = %q, want %q", string(output), tt.want)
+			}
+		})
+	}
 }

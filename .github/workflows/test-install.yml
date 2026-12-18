@@ -7,6 +7,10 @@ name: "Test params2env GitHub action"
 on:
   release:
     types: [released]
+  pull_request:
+    paths:
+      - action.yml
+      - .github/workflows/test-install.yml
   workflow_dispatch:
 
 permissions:
@@ -14,12 +18,17 @@ permissions:
 
 jobs:
   test-install:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
-        arch: [X64, ARM64]
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Log runner info
         run: |
             echo "Testing on $RUNNER_OS / $RUNNER_ARCH"
@@ -29,13 +38,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-            LATEST_TAG=$(GH_PAGER= gh release list --repo wombelix/params2env --limit 1 --json tagName | jq -r '.[0].tagName')
-            echo "LATEST_TAG=$LATEST_TAG" >> $GITHUB_ENV
-            echo "LATEST_VERSION=${LATEST_TAG#v}" >> $GITHUB_ENV
+            LATEST_TAG=$(GH_PAGER='' gh release view --repo wombelix/params2env --json tagName --jq '.tagName')
+            echo "LATEST_TAG=$LATEST_TAG" >> "$GITHUB_ENV"
+            echo "LATEST_VERSION=${LATEST_TAG#v}" >> "$GITHUB_ENV"
             echo "Latest release: $LATEST_TAG"
 
       - name: Install params2env
-        uses: wombelix/params2env@main
+        uses: ./
         with:
           version: ${{ env.LATEST_VERSION }}
 

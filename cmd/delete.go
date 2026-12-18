@@ -8,12 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
+	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/aws"
 	"github.com/wombelix/params2env/internal/config"
 	"github.com/wombelix/params2env/internal/validation"
-	"github.com/spf13/cobra"
 )
 
 var (
@@ -25,6 +24,7 @@ var (
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete",
+	Args:  cobra.NoArgs,
 	Short: "Delete a parameter from SSM Parameter Store",
 	Long: `Delete a parameter from SSM Parameter Store.
 
@@ -44,30 +44,39 @@ Examples:
 	RunE:    runDelete,
 }
 
-func validateDeleteFlags(cmd *cobra.Command, args []string) error {
+func validateDeleteFlags(_ *cobra.Command, _ []string) error {
 	if deletePath == "" {
-		return fmt.Errorf("required flag \"path\" not set")
+		return errors.New("required flag \"path\" not set")
 	}
-	if err := validation.ValidateParameterPath(deletePath); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(deleteRegion); err != nil {
-		return err
-	}
-
-	if err := validation.ValidateRegion(deleteReplica); err != nil {
-		return fmt.Errorf("invalid replica region: %w", err)
-	}
-
-	if err := validation.ValidateRoleARN(deleteRole); err != nil {
+	err := validation.ValidateParameterPath(deletePath)
+	if err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func runDelete(cmd *cobra.Command, args []string) error {
+// validateDeleteValues checks the values from flags and config after the merge.
+func validateDeleteValues() error {
+	err := validation.ValidateRegion(deleteRegion)
+	if err != nil {
+		return err
+	}
+
+	err = validation.ValidateRegion(deleteReplica)
+	if err != nil {
+		return fmt.Errorf("invalid replica region: %w", err)
+	}
+
+	err = validation.ValidateRoleARN(deleteRole)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func runDelete(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -75,21 +84,31 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	mergeDeleteConfig(cfg)
 
-	if err := ensureDeleteRegionIsSet(); err != nil {
+	err = validateDeleteValues()
+	if err != nil {
 		return err
 	}
 
-	if err := validation.ValidateRegions(deleteRegion, deleteReplica); err != nil {
+	deleteRegion, err = resolveRegion(deleteRegion)
+	if err != nil {
 		return err
 	}
 
-	if err := deleteInPrimaryRegion(); err != nil {
+	err = validation.ValidateRegions(deleteRegion, deleteReplica)
+	if err != nil {
+		return err
+	}
+
+	ctx := cmd.Context()
+	err = deleteInPrimaryRegion(ctx)
+	if err != nil {
 		return err
 	}
 
 	if deleteReplica != "" {
-		if err := deleteInReplicaRegion(); err != nil {
-			return err
+		err := deleteInReplicaRegion(ctx)
+		if err != nil {
+			return fmt.Errorf("parameter '%s' was deleted in region '%s' but not in replica region '%s': %w", deletePath, deleteRegion, deleteReplica, err)
 		}
 	}
 
@@ -111,27 +130,15 @@ func mergeDeleteConfig(cfg *config.Config) {
 	}
 }
 
-func ensureDeleteRegionIsSet() error {
-	if deleteRegion == "" {
-		if deleteRegion = os.Getenv("AWS_REGION"); deleteRegion == "" {
-			return fmt.Errorf("AWS region must be specified via --region, config file, or AWS_REGION environment variable")
-		}
-		if err := validation.ValidateRegion(deleteRegion); err != nil {
-			return fmt.Errorf("invalid AWS_REGION environment variable: %w", err)
-		}
-	}
-	return nil
-}
-
-func deleteInPrimaryRegion() error {
-	ctx := context.Background()
+func deleteInPrimaryRegion(ctx context.Context) error {
 	client, err := aws.NewClient(ctx, deleteRegion, deleteRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client: %w", err)
 	}
 
 	fmt.Printf("Deleting parameter '%s' in region '%s'...\n", deletePath, deleteRegion)
-	if err := client.DeleteParameter(ctx, deletePath); err != nil {
+	err = client.DeleteParameter(ctx, deletePath)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in region '%s'", deletePath, deleteRegion)
 		}
@@ -142,15 +149,15 @@ func deleteInPrimaryRegion() error {
 	return nil
 }
 
-func deleteInReplicaRegion() error {
-	ctx := context.Background()
+func deleteInReplicaRegion(ctx context.Context) error {
 	replicaClient, err := aws.NewClient(ctx, deleteReplica, deleteRole)
 	if err != nil {
 		return fmt.Errorf("failed to create AWS client for replica region: %w", err)
 	}
 
 	fmt.Printf("Deleting parameter '%s' in replica region '%s'...\n", deletePath, deleteReplica)
-	if err := replicaClient.DeleteParameter(ctx, deletePath); err != nil {
+	err = replicaClient.DeleteParameter(ctx, deletePath)
+	if err != nil {
 		if errors.Is(err, aws.ErrNotFound) {
 			return fmt.Errorf("parameter '%s' not found in replica region '%s'", deletePath, deleteReplica)
 		}
@@ -162,11 +169,17 @@ func deleteInReplicaRegion() error {
 }
 
 func init() {
+	registerDeleteFlags()
+}
+
+// registerDeleteFlags registers the flags of the delete command.
+func registerDeleteFlags() {
 	deleteCmd.Flags().StringVar(&deletePath, "path", "", "Parameter path (required)")
-	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (optional, default: from AWS config or environment)")
+	deleteCmd.Flags().StringVar(&deleteRegion, "region", "", "AWS region (default: region from config file, then AWS_REGION)")
 	deleteCmd.Flags().StringVar(&deleteRole, "role", "", "AWS role ARN to assume (optional)")
 	deleteCmd.Flags().StringVar(&deleteReplica, "replica", "", "Region to delete the replica from")
-	if err := deleteCmd.MarkFlagRequired("path"); err != nil {
+	err := deleteCmd.MarkFlagRequired("path")
+	if err != nil {
 		panic(err)
 	}
 }

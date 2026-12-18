@@ -6,11 +6,11 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
-	"os"
 
-	"github.com/wombelix/params2env/internal/logger"
 	"github.com/spf13/cobra"
+	"github.com/wombelix/params2env/internal/logger"
 )
 
 var (
@@ -30,7 +30,7 @@ It allows you to read, create, and modify parameters, with support for replicati
 across regions and secure string parameters using KMS keys.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			if showVersion {
 				fmt.Printf("params2env version %s (commit %s, built on %s)\n", version, commit, date)
 				return nil
@@ -38,17 +38,14 @@ across regions and secure string parameters using KMS keys.`,
 			return cmd.Help()
 		},
 	}
-
-	osExit = os.Exit // overridable for tests
 )
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&logLevel, "loglevel", "info", "Log level (debug, info, warn, error)")
-	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version information")
+	registerRootFlags()
 
-	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		logger.InitLogger(logLevel)
-		return nil
+	rootCmd.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
+		_, err := logger.InitLogger(logLevel)
+		return err
 	}
 
 	rootCmd.AddCommand(readCmd)
@@ -59,7 +56,13 @@ func init() {
 	rootCmd.InitDefaultCompletionCmd()
 }
 
-// Execute runs the root command.
-func Execute() error {
-	return rootCmd.Execute()
+// registerRootFlags registers the persistent flags of the root command.
+func registerRootFlags() {
+	rootCmd.PersistentFlags().StringVar(&logLevel, "loglevel", "info", "Log level (debug, info, warn, error)")
+	rootCmd.PersistentFlags().BoolVar(&showVersion, "version", false, "Show version information")
+}
+
+// Execute runs the root command. Commands get ctx from cmd.Context().
+func Execute(ctx context.Context) error {
+	return rootCmd.ExecuteContext(ctx)
 }

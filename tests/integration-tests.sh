@@ -13,671 +13,37 @@ NC='\033[0m'
 WHITE='\033[1;37m'
 
 CLEANUP_NEEDED=false
-IAM_RESOURCES_CREATED=false
-KMS_KEYS_CREATED=false
 USE_CUSTOM_KMS=false
 
-validate_environment() {
-    local missing_vars=()
-
-    if [ -z "${AWS_ACCOUNT_ID}" ]; then
-        missing_vars+=("AWS_ACCOUNT_ID")
-    elif ! [[ "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
-        echo -e "${RED}Error: AWS_ACCOUNT_ID must be a 12-digit number${NC}"
-        return 1
-    fi
-
-    if [ -z "${PRIMARY_REGION}" ]; then
-        missing_vars+=("PRIMARY_REGION")
-    elif ! [[ "${PRIMARY_REGION}" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]; then
-        echo -e "${RED}Error: PRIMARY_REGION must be a valid AWS region (e.g., eu-central-1)${NC}"
-        return 1
-    fi
-
-    if [ -z "${SECONDARY_REGION}" ]; then
-        missing_vars+=("SECONDARY_REGION")
-    elif ! [[ "${SECONDARY_REGION}" =~ ^[a-z]{2}-[a-z]+-[0-9]$ ]]; then
-        echo -e "${RED}Error: SECONDARY_REGION must be a valid AWS region (e.g., eu-west-1)${NC}"
-        return 1
-    fi
-
-    if [ -z "${AWS_IAM_PRINCIPAL}" ]; then
-        echo -e "${YELLOW}AWS_IAM_PRINCIPAL not set, attempting to detect from current identity...${NC}"
-
-        local current_identity
-        if ! current_identity=$(aws sts get-caller-identity --query 'Arn' --output text 2>/dev/null); then
-            echo -e "${RED}Error: Failed to get current AWS identity. Please ensure AWS credentials are configured.${NC}"
-            return 1
-        fi
-
-        echo -e "${YELLOW}Current identity: $current_identity${NC}"
-
-        if [[ $current_identity =~ ^arn:aws:sts::[0-9]{12}:assumed-role/([^/]+)/ ]]; then
-            local role_name="${BASH_REMATCH[1]}"
-            local account_id
-            account_id=$(echo "$current_identity" | cut -d: -f5)
-            AWS_IAM_PRINCIPAL="arn:aws:iam::${account_id}:role/${role_name}"
-            echo -e "${GREEN}Auto-detected IAM principal: ${AWS_IAM_PRINCIPAL}${NC}"
-        elif [[ $current_identity =~ ^arn:aws:iam::[0-9]{12}:(user|role)/ ]]; then
-            AWS_IAM_PRINCIPAL="$current_identity"
-            echo -e "${GREEN}Auto-detected IAM principal: ${AWS_IAM_PRINCIPAL}${NC}"
-        else
-            echo -e "${RED}Error: Unable to determine IAM principal from current identity${NC}"
-            echo -e "${YELLOW}Current identity: $current_identity${NC}"
-            echo -e "${YELLOW}Please set AWS_IAM_PRINCIPAL manually to a valid IAM user or role ARN${NC}"
-            return 1
-        fi
-
-        export AWS_IAM_PRINCIPAL
-    else
-        if [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:sts::[0-9]{12}:assumed-role/([^/]+)/ ]]; then
-            local role_name="${BASH_REMATCH[1]}"
-            local account_id
-            account_id=$(echo "$AWS_IAM_PRINCIPAL" | cut -d: -f5)
-            AWS_IAM_PRINCIPAL="arn:aws:iam::${account_id}:role/${role_name}"
-            echo -e "${YELLOW}Converting assumed role to base role ARN: ${AWS_IAM_PRINCIPAL}${NC}"
-        elif ! [[ $AWS_IAM_PRINCIPAL =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-            echo -e "${RED}Error: AWS_IAM_PRINCIPAL must be a valid IAM ARN${NC}"
-            return 1
-        fi
-    fi
-
-    if [ ${#missing_vars[@]} -ne 0 ]; then
-        echo -e "${RED}Error: Missing required environment variables:${NC}"
-        for var in "${missing_vars[@]}"; do
-            echo -e "${YELLOW}  - $var${NC}"
-        done
-        echo -e "\nPlease set them before running this script:"
-        echo -e "${GREEN}export AWS_ACCOUNT_ID=\"123456789012\"  # Your AWS account ID"
-        echo -e "export PRIMARY_REGION=\"eu-central-1\"   # Your primary region"
-        echo -e "export SECONDARY_REGION=\"eu-west-1\"    # Your secondary region${NC}"
-        echo -e "${YELLOW}# AWS_IAM_PRINCIPAL will be auto-detected from your current AWS identity${NC}"
-        return 1
-    fi
-
-    return 0
-}
-
-cleanup_ssm_parameters() {
-    local region=$1
-    echo -e "${YELLOW}Cleaning up parameters in ${region}...${NC}"
-
-    local params_json
-    params_json=$(aws ssm get-parameters-by-path \
-        --path "/params2env-test/" \
-        --recursive \
-        --region "${region}" \
-        --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$params_json" ] && [ "$params_json" != "[]" ]; then
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                echo -n "  - Deleting: $param ... "
-                if aws ssm delete-parameter --name "$param" --region "${region}" 2>/dev/null; then
-                    echo -e "${GREEN}✓${NC}"
-                else
-                    echo -e "${RED}✗${NC}"
-                fi
-            fi
-        done < <(echo "$params_json" | jq -r '.[]')
-
-        local remaining_json
-        remaining_json=$(aws ssm get-parameters-by-path \
-            --path "/params2env-test/" \
-            --recursive \
-            --region "${region}" \
-            --query 'Parameters[].Name' \
-            --output json 2>/dev/null)
-
-        if [ -n "$remaining_json" ] && [ "$remaining_json" != "[]" ]; then
-            echo -e "${RED}Warning: Some parameters could not be deleted in ${region}:${NC}"
-            echo "$remaining_json" | jq -r '.[]'
-        else
-            echo -e "${GREEN}All parameters successfully deleted in ${region}${NC}"
-        fi
-    else
-        echo -e "${GREEN}No parameters found under /params2env-test/ in ${region}${NC}"
-    fi
-}
-
-cleanup() {
-    if [ "$CLEANUP_NEEDED" = true ]; then
-        echo -e "\n${YELLOW}Performing cleanup due to script interruption...${NC}"
-
-        cleanup_ssm_parameters "${PRIMARY_REGION}"
-        cleanup_ssm_parameters "${SECONDARY_REGION}"
-
-        if [ "$IAM_RESOURCES_CREATED" = true ]; then
-            cleanup_iam || true
-        fi
-
-        if [ "$KMS_KEYS_CREATED" = true ]; then
-            cleanup_kms || true
-        fi
-
-        rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template || true
-
-        echo -e "${GREEN}Cleanup completed${NC}"
-    fi
-}
+SCRIPT_DIR=$(dirname "$0")
+# shellcheck source=tests/integration/setup.sh
+source "${SCRIPT_DIR}/integration/setup.sh"
+# shellcheck source=tests/integration/checks.sh
+source "${SCRIPT_DIR}/integration/checks.sh"
 
 trap cleanup EXIT
-
-check_var() {
-    local var_name=$1
-    local var_value=${!var_name}
-    local is_valid=true
-
-    while true; do
-        if [ -z "$var_value" ]; then
-            echo -e "${YELLOW}$var_name is not set.${NC}"
-            read -r -p "Please enter value for $var_name: " var_value
-            is_valid=false
-        fi
-
-        case $var_name in
-            AWS_ACCOUNT_ID)
-                if ! [[ $var_value =~ ^[0-9]{12}$ ]]; then
-                    echo -e "${RED}Invalid AWS account ID. Must be 12 digits.${NC}"
-                    read -r -p "Please enter a valid AWS account ID: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-            PRIMARY_REGION|SECONDARY_REGION)
-                if ! aws ec2 describe-regions --query "Regions[?RegionName=='$var_value'].RegionName" --output text > /dev/null 2>&1; then
-                    echo -e "${RED}Invalid AWS region: $var_value${NC}"
-                    read -r -p "Please enter a valid AWS region: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-            AWS_IAM_PRINCIPAL)
-                local current_identity
-                current_identity=$(aws sts get-caller-identity --query 'Arn' --output text)
-
-                if [ -z "$var_value" ] || [ "$is_valid" = false ]; then
-                    echo -e "${YELLOW}Current AWS identity: $current_identity${NC}"
-                    echo -e "${YELLOW}For IAM users, use the user ARN directly.${NC}"
-                    echo -e "${YELLOW}For assumed roles (e.g., AWS SSO), use the role ARN (not the assumed-role ARN).${NC}"
-                    echo -e "${YELLOW}Example: arn:aws:iam::123456789012:user/john.doe${NC}"
-                    read -r -p "Please enter the correct IAM principal ARN: " var_value
-                    is_valid=false
-                    continue
-                fi
-
-                if ! [[ $var_value =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-                    echo -e "${RED}Invalid IAM principal ARN format.${NC}"
-                    echo -e "${YELLOW}Current identity: $current_identity${NC}"
-                    read -r -p "Please enter a valid IAM principal ARN: " var_value
-                    is_valid=false
-                    continue
-                fi
-                ;;
-        esac
-
-        break
-    done
-
-    export "$var_name"="$var_value"
-    echo -e "${GREEN}$var_name has been set to: $var_value${NC}"
-
-    read -r -p "Is this value correct? [Y/n] " confirm
-    if [[ $confirm =~ ^[Nn]$ ]]; then
-        check_var "$var_name" ""
-    fi
-}
-
-prompt_yes_no() {
-    local prompt="$1"
-    local default="$2"
-    local REPLY
-
-    echo -en "${WHITE}${prompt}${NC} "
-    read -r REPLY
-
-    if [ -z "$REPLY" ]; then
-        REPLY=$default
-    fi
-
-    echo "$REPLY" | tr '[:upper:]' '[:lower:]'
-}
-
-check_existing_resources() {
-    local found_resources=()
-
-    local primary_json
-    primary_json=$(aws ssm get-parameters-by-path \
-        --path "/params2env-test/" \
-        --recursive \
-        --region "${PRIMARY_REGION}" \
-        --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$primary_json" ] && [ "$primary_json" != "[]" ]; then
-        found_resources+=("SSM Parameters in ${PRIMARY_REGION} under /params2env-test/")
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                found_resources+=("  - ${param}")
-            fi
-        done < <(echo "$primary_json" | jq -r '.[]')
-    fi
-
-    local secondary_json
-    secondary_json=$(aws ssm get-parameters-by-path \
-        --path "/params2env-test/" \
-        --recursive \
-        --region "${SECONDARY_REGION}" \
-        --query 'Parameters[].Name' \
-        --output json 2>/dev/null)
-
-    if [ -n "$secondary_json" ] && [ "$secondary_json" != "[]" ]; then
-        found_resources+=("SSM Parameters in ${SECONDARY_REGION} under /params2env-test/")
-        while IFS= read -r param; do
-            if [ -n "$param" ]; then
-                found_resources+=("  - ${param}")
-            fi
-        done < <(echo "$secondary_json" | jq -r '.[]')
-    fi
-
-    if [ ${#found_resources[@]} -gt 0 ]; then
-        echo -e "\n${YELLOW}Found existing test resources:${NC}"
-        printf '%s\n' "${found_resources[@]}"
-        echo
-        echo -en "${WHITE}Do you want to clean up these resources before proceeding? [Y/n] ${NC}"
-        read -r cleanup_response
-        cleanup_response=${cleanup_response:-y}
-        if [[ "$cleanup_response" =~ ^[Yy]$ ]]; then
-            cleanup_existing_resources
-
-            local remaining_primary
-            remaining_primary=$(aws ssm get-parameters-by-path --path "/params2env-test/" --recursive --region "${PRIMARY_REGION}" --query 'Parameters[].Name' --output json 2>/dev/null)
-            local remaining_secondary
-            remaining_secondary=$(aws ssm get-parameters-by-path --path "/params2env-test/" --recursive --region "${SECONDARY_REGION}" --query 'Parameters[].Name' --output json 2>/dev/null)
-
-            if { [ -n "$remaining_primary" ] && [ "$remaining_primary" != "[]" ]; } || { [ -n "$remaining_secondary" ] && [ "$remaining_secondary" != "[]" ]; }; then
-                echo -e "${RED}Error: Some resources could not be cleaned up. Please check and clean up manually before proceeding.${NC}"
-                exit 1
-            fi
-        fi
-    fi
-}
-
-cleanup_existing_resources() {
-    echo -e "\n${GREEN}Cleaning up existing resources...${NC}"
-
-    cleanup_ssm_parameters "${PRIMARY_REGION}"
-    cleanup_ssm_parameters "${SECONDARY_REGION}"
-
-    if aws iam get-policy --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" >/dev/null 2>&1; then
-        echo "Cleaning up IAM policy..."
-        cleanup_iam
-    fi
-}
-
-create_iam_policy() {
-    echo -e "\n${GREEN}=== Creating IAM Policy ===${NC}"
-
-    if aws iam get-policy --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" >/dev/null 2>&1; then
-        echo -e "${YELLOW}Policy params2env-test-policy already exists, reusing existing policy${NC}"
-        return 0
-    fi
-
-    local policy_document='{
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Effect": "Allow",
-                "Action": [
-                    "ssm:PutParameter",
-                    "ssm:GetParameter",
-                    "ssm:DeleteParameter",
-                    "ssm:AddTagsToResource",
-                    "ssm:RemoveTagsFromResource",
-                    "ssm:ListTagsForResource"
-                ],
-                "Resource": [
-                    "arn:aws:ssm:*:'${AWS_ACCOUNT_ID}':parameter/params2env-test/*"
-                ]
-            },
-            {
-                "Effect": "Allow",
-                "Action": [
-                    "kms:Decrypt",
-                    "kms:Encrypt",
-                    "kms:GenerateDataKey"
-                ],
-                "Resource": [
-                    "arn:aws:kms:*:'${AWS_ACCOUNT_ID}':key/*"
-                ]
-            }
-        ]
-    }'
-
-    if ! aws iam create-policy \
-        --policy-name params2env-test-policy \
-        --policy-document "$policy_document" --no-cli-pager; then
-        echo -e "${RED}Failed to create IAM policy${NC}"
-        exit 1
-    fi
-
-    echo -e "${GREEN}Successfully created IAM policy${NC}"
-}
-
-# shellcheck disable=SC2120
-print_resource_info() {
-    if [ "$#" -gt 0 ]; then
-        echo "Warning: print_resource_info doesn't take any arguments" >&2
-        return 1
-    fi
-
-    echo "This script will create and manage ONLY the following AWS resources:"
-    echo
-    echo "1. IAM Resources:"
-    echo "   - Role: params2env-test-role"
-    echo "   - Policy: params2env-test-policy"
-    echo "   Policy will be scoped to:"
-    echo "   - SSM parameters under /params2env-test/* only"
-
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo "   - Using existing KMS keys:"
-        echo "     Primary (${PRIMARY_REGION}): ${PRIMARY_KEY_ID}"
-        echo "     Replica (${SECONDARY_REGION}): ${REPLICA_KEY_ID}"
-    else
-        echo "   - Using AWS managed KMS keys"
-    fi
-
-    echo
-    echo "2. SSM Parameters:"
-    echo "   All parameters will be created under /params2env-test/* prefix:"
-    echo "   - /params2env-test/string-param"
-    echo "   - /params2env-test/string-param-stdin"
-    echo "   - /params2env-test/string-param-no-role"
-    echo "   - /params2env-test/secure-param-aws"
-    echo "   - /params2env-test/secure-param-stdin"
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo "   - /params2env-test/secure-param-custom"
-    fi
-    echo "   - /params2env-test/param1"
-    echo "   - /params2env-test/param2"
-
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo
-        echo "Note: Using existing KMS keys, no new keys will be created"
-    else
-        echo
-        echo "Cost Warning:"
-        echo "- Each KMS key costs $1.00/month"
-        echo "- Total cost for two keys: $2.00/month"
-        echo "- Keys can be scheduled for deletion after testing"
-    fi
-
-    echo
-    echo -en "${WHITE}Do you want to proceed? [y/N] ${NC}"
-    read -r proceed
-    if [[ ! $proceed =~ ^[Yy]$ ]]; then
-        echo "Aborting."
-        exit 0
-    fi
-}
-
-check_existing_kms_keys() {
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo "Existing KMS keys found:"
-        echo "PRIMARY_KEY_ID: ${PRIMARY_KEY_ID}"
-        echo "REPLICA_KEY_ID: ${REPLICA_KEY_ID}"
-        echo -en "${WHITE}Do you want to use these existing keys? [Y/n] ${NC}"
-        read -r use_existing
-        use_existing=${use_existing:-y}
-        if [[ "$use_existing" =~ ^[Yy]$ ]]; then
-            return 0
-        fi
-    fi
-
-    echo -en "${WHITE}Do you want to test with customer managed KMS keys? [y/N] ${NC}"
-    read -r create_custom
-    if [[ "$create_custom" =~ ^[Yy]$ ]]; then
-        echo
-        echo "Cost Warning:"
-        echo "- Each KMS key costs $1.00/month"
-        echo "- Total cost for two keys: $2.00/month"
-        echo "- Keys can be scheduled for deletion after testing"
-        echo
-        echo -en "${WHITE}Do you want to proceed with creating KMS keys? [y/N] ${NC}"
-        read -r proceed
-        if [[ "$proceed" =~ ^[Yy]$ ]]; then
-            setup_kms_keys
-            return 0
-        fi
-    fi
-    return 1
-}
-
-run_cmd() {
-    local cmd=$1
-    local description=$2
-
-    echo -n "Running: $description"
-    echo "$cmd"
-
-    if eval "$cmd"; then
-        echo -e "${GREEN}✓ Success${NC}"
-        return 0
-    else
-        echo -e "${RED}✗ Failed${NC}"
-        return 1
-    fi
-}
-
-find_binary() {
-    local binary_path
-
-    if [ -x "./params2env" ]; then
-        binary_path="./params2env"
-    else
-        binary_path=$(command -v params2env 2>/dev/null)
-    fi
-
-    if [ -z "$binary_path" ]; then
-        echo -e "${RED}Error: params2env binary not found in current directory or PATH${NC}"
-        echo "Please ensure the binary is built and available in the current directory or PATH"
-        return 1
-    fi
-
-    if [ ! -x "$binary_path" ]; then
-        echo -e "${RED}Error: $binary_path is not executable${NC}"
-        return 1
-    fi
-
-    echo "$binary_path"
-}
-
-create_iam_role() {
-    echo -e "\n${GREEN}=== Creating IAM Role ===${NC}"
-
-    if aws iam get-role --role-name params2env-test-role >/dev/null 2>&1; then
-        echo -e "${YELLOW}Role params2env-test-role already exists, reusing existing role${NC}"
-        return 0
-    fi
-
-    local trust_policy
-    local formatted_principal="$AWS_IAM_PRINCIPAL"
-    if [[ "$AWS_IAM_PRINCIPAL" =~ ^arn:aws:iam::[0-9]{12}:role/AWSReservedSSO_ ]]; then
-        formatted_principal="arn:aws:iam::${AWS_ACCOUNT_ID}:root"
-    fi
-
-    trust_policy=$(jq -n \
-        --arg principal "$formatted_principal" \
-        '{
-            Version: "2012-10-17",
-            Statement: [{
-                Effect: "Allow",
-                Principal: {
-                    AWS: $principal
-                },
-                Action: "sts:AssumeRole"
-            }]
-        }')
-
-    if ! aws iam create-role \
-        --role-name params2env-test-role \
-        --assume-role-policy-document "$trust_policy" --no-cli-pager; then
-        echo -e "${RED}Failed to create IAM role${NC}"
-        exit 1
-    fi
-
-    if ! aws iam attach-role-policy \
-        --role-name params2env-test-role \
-        --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" --no-cli-pager; then
-        echo -e "${RED}Failed to attach policy to role${NC}"
-        exit 1
-    fi
-
-    echo -e "${GREEN}Successfully created IAM role${NC}"
-}
-
-cleanup_iam() {
-    echo -e "${YELLOW}Cleaning up IAM resources...${NC}"
-
-    aws iam detach-role-policy \
-        --role-name params2env-test-role \
-        --policy-arn "arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy" 2>/dev/null || true
-
-    aws iam delete-role \
-        --role-name params2env-test-role 2>/dev/null || true
-
-    policy_arn="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy"
-    versions=$(aws iam list-policy-versions --policy-arn "$policy_arn" --query 'Versions[?!IsDefaultVersion].VersionId' --output text 2>/dev/null || echo "")
-    for version in $versions; do
-        aws iam delete-policy-version --policy-arn "$policy_arn" --version-id "$version" 2>/dev/null || true
-    done
-
-    aws iam delete-policy \
-        --policy-arn "$policy_arn" 2>/dev/null || true
-}
-
-cleanup_kms() {
-    local region=$1
-    echo -e "${YELLOW}Cleaning up KMS resources in $region...${NC}"
-
-    local key_id
-    key_id=$(aws kms list-aliases --region "$region" --query "Aliases[?AliasName=='alias/params2env-test'].TargetKeyId" --output text)
-
-    if [ -n "$key_id" ]; then
-        aws kms delete-alias --alias-name alias/params2env-test --region "$region" || true
-        aws kms schedule-key-deletion --key-id "$key_id" --pending-window-in-days 7 --region "$region" || true
-    fi
-}
-
-# shellcheck disable=SC2120
-configure_kms() {
-    if [ "$#" -gt 0 ]; then
-        echo "Warning: configure_kms doesn't take any arguments" >&2
-        return 1
-    fi
-
-    echo -e "\n${GREEN}=== KMS Configuration ===${NC}"
-    echo -e "${YELLOW}Do you want to test with customer managed KMS keys? [y/N]${NC}"
-    read -r use_custom_kms_response
-
-    if [[ $use_custom_kms_response =~ ^[Yy]$ ]]; then
-        USE_CUSTOM_KMS=true
-        if [ -n "${PRIMARY_KEY_ID:-}" ] && [ -n "${REPLICA_KEY_ID:-}" ]; then
-            echo -e "\n${YELLOW}Existing KMS keys found:${NC}"
-            echo "PRIMARY_KEY_ID: $PRIMARY_KEY_ID"
-            echo "REPLICA_KEY_ID: $REPLICA_KEY_ID"
-
-            if ! aws kms describe-key --key-id "$PRIMARY_KEY_ID" --region "$PRIMARY_REGION" >/dev/null 2>&1; then
-                echo -e "${RED}Primary KMS key not found or not accessible${NC}"
-                unset PRIMARY_KEY_ID
-            fi
-            if ! aws kms describe-key --key-id "$REPLICA_KEY_ID" --region "$SECONDARY_REGION" >/dev/null 2>&1; then
-                echo -e "${RED}Replica KMS key not found or not accessible${NC}"
-                unset REPLICA_KEY_ID
-            fi
-
-            if [ -n "${PRIMARY_KEY_ID:-}" ] && [ -n "${REPLICA_KEY_ID:-}" ]; then
-                echo -e "${YELLOW}Do you want to use these existing keys? [Y/n]${NC}"
-                read -r use_existing_keys
-                if [[ $use_existing_keys =~ ^[Nn]$ ]]; then
-                    unset PRIMARY_KEY_ID REPLICA_KEY_ID
-                fi
-            fi
-        fi
-
-        if [ -z "${PRIMARY_KEY_ID:-}" ] || [ -z "${REPLICA_KEY_ID:-}" ]; then
-            echo -e "\n${RED}WARNING: Creating new KMS keys will incur additional costs:${NC}"
-            echo "- Each KMS key costs approximately $1/month"
-            echo "- Two keys will be created (one in each region)"
-            echo "- Total cost: ~$2/month"
-            echo "- Keys can be scheduled for deletion after testing"
-            echo -e "${YELLOW}Do you want to proceed with creating new KMS keys? [y/N]${NC}"
-            read -r confirm_create_keys
-            if [[ $confirm_create_keys =~ ^[Yy]$ ]]; then
-                create_kms_keys
-            else
-                echo -e "${YELLOW}Skipping KMS key creation, proceeding with AWS managed keys${NC}"
-                USE_CUSTOM_KMS=false
-            fi
-        fi
-    fi
-}
-
-get_kms_config() {
-    local config_file=$1
-    cat "$config_file"
-    rm -f "$config_file"
-}
-
-validate_iam_principal() {
-    local principal=$1
-    local current_identity
-    current_identity=$(aws sts get-caller-identity --query 'Arn' --output text)
-
-    echo -e "\n${GREEN}=== IAM Principal Validation ===${NC}"
-    echo -e "${YELLOW}Current AWS identity: $current_identity${NC}"
-
-    if [[ $current_identity =~ assumed-role/.*/.* ]]; then
-        local account_id role_name
-        account_id=$(echo "$current_identity" | cut -d: -f5)
-        role_name=$(echo "$current_identity" | sed -n 's/.*assumed-role\/\([^/]*\)\/.*/\1/p')
-
-        echo -e "${YELLOW}You are using an assumed role. For the integration tests, you should use:${NC}"
-        echo -e "1. Your IAM user ARN (if you have one)"
-        echo -e "2. The base role ARN (not the assumed-role ARN)"
-        echo -e "\nExample role ARN format: arn:aws:iam::${account_id}:role/${role_name}"
-
-        read -r -p "Please enter the correct IAM principal ARN: " principal
-    fi
-
-    if ! [[ $principal =~ ^arn:aws:iam::[0-9]{12}:(user|role)/.+ ]]; then
-        echo -e "${RED}Invalid IAM principal ARN format.${NC}"
-        return 1
-    fi
-
-    if ! aws iam get-role --role-name "${principal#arn:aws:iam::*:role/}" >/dev/null 2>&1 && \
-       ! aws iam get-user --user-name "${principal#arn:aws:iam::*:user/}" >/dev/null 2>&1; then
-        echo -e "${RED}IAM principal does not exist or is not accessible${NC}"
-        return 1
-    fi
-
-    echo -e "${GREEN}IAM principal validated successfully${NC}"
-    return 0
-}
 
 echo -e "\n${GREEN}=== params2env Integration Tests ===${NC}\n"
 
 PARAMS2ENV=$(find_binary) || exit 1
 echo -e "${GREEN}Using params2env binary: $PARAMS2ENV${NC}"
 
+# params2env loads both config files, so they would change the results.
+# The local one would also be overwritten and deleted by the cleanup.
+for config_file in "${HOME}/.params2env.yaml" "./.params2env.yaml"; do
+    if [ -e "$config_file" ]; then
+        echo -e "${RED}Error: ${config_file} exists. Move it away for the test run.${NC}"
+        exit 1
+    fi
+done
+
 validate_environment
+
+TEST_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role"
+TEST_POLICY_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/params2env-test-policy"
+
 check_existing_resources
-
-# shellcheck disable=SC2119
 configure_kms
-
-# shellcheck disable=SC2119
 print_resource_info
 
 CLEANUP_NEEDED=true
@@ -685,67 +51,43 @@ CLEANUP_NEEDED=true
 create_iam_policy
 create_iam_role
 
-IAM_RESOURCES_CREATED=true
-
 echo -e "${YELLOW}Waiting for IAM role to be ready...${NC}"
 sleep 10
 
-echo -e "\n${GREEN}=== Creating Test Configuration ===${NC}"
-
-cat > .params2env.yaml.template << EOF
-region: ${PRIMARY_REGION}
-replica: ${SECONDARY_REGION}
-role: arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role
-env_prefix: TEST
-upper: true
-tags:
-  Purpose: params2env-test
-params:
-  - name: /params2env-test/param1
-    env: PARAM_ONE
-    region: ${PRIMARY_REGION}
-    tags:
-      Purpose: params2env-test
-  - name: /params2env-test/param2
-    env: PARAM_TWO
-    region: ${SECONDARY_REGION}
-    tags:
-      Purpose: params2env-test
-EOF
-
-envsubst < .params2env.yaml.template > .params2env.yaml
-
 echo -e "\n${GREEN}=== Testing String Parameters ===${NC}"
 
-run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, --value flag)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --region '${PRIMARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
-    "Read String parameter (with role)"
+check_env_read "Read String parameter (with role)" STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
-run_cmd "echo 'test-value-stdin' | $PARAMS2ENV create --path '/params2env-test/string-param-stdin' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
+run_cmd "echo 'test-value-stdin' | $PARAMS2ENV create --path '/params2env-test/string-param-stdin' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
     "Create String parameter (with role, via stdin)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-stdin' --region '${PRIMARY_REGION}' --role 'arn:aws:iam::${AWS_ACCOUNT_ID}:role/params2env-test-role'" \
-    "Read String parameter created via stdin"
+check_env_read "Read String parameter created via stdin" STRING_PARAM_STDIN 'test-value-stdin' \
+    --path /params2env-test/string-param-stdin --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
 run_cmd "$PARAMS2ENV create --path '/params2env-test/string-param-no-role' --value 'test-value-1' --type 'String' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Create String parameter (without role)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param-no-role' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (without role)"
+check_env_read "Read String parameter (without role)" STRING_PARAM_NO_ROLE 'test-value-1' \
+    --path /params2env-test/string-param-no-role --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --env 'TEST_STRING_PARAM' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (custom env name)"
+check_env_read "Read String parameter (custom env name)" TEST_STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --env TEST_STRING_PARAM --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --env-prefix 'TEST' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (with prefix)"
+check_env_read "Read String parameter (with prefix)" TEST_STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --env-prefix TEST --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/string-param' --file './test-string.env' --region '${PRIMARY_REGION}'" \
-    "Read String parameter (to file)"
+check_env_file_read "Read String parameter (to file)" ./test-string.env STRING_PARAM 'test-value-1' \
+    --path /params2env-test/string-param --region "${PRIMARY_REGION}"
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/string-param' --value 'test-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify String parameter"
+
+check_env_read "Read modified String parameter (replica Region)" STRING_PARAM 'test-value-2' \
+    --path /params2env-test/string-param --region "${SECONDARY_REGION}"
 
 echo -e "\n${GREEN}=== Testing SecureString Parameters (AWS Managed Key) ===${NC}"
 
@@ -755,38 +97,144 @@ run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-aws' --value '
 run_cmd "echo 'secure-stdin-value' | $PARAMS2ENV create --path '/params2env-test/secure-param-stdin' --type 'SecureString' --kms 'alias/aws/ssm' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Create SecureString parameter (AWS managed key, via stdin)"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-stdin' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter created via stdin"
+check_env_read "Read SecureString parameter created via stdin" SECURE_PARAM_STDIN 'secure-stdin-value' \
+    --path /params2env-test/secure-param-stdin --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-aws' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter (default output)"
+check_env_read "Read SecureString parameter (default output)" SECURE_PARAM_AWS 'secure-value-1' \
+    --path /params2env-test/secure-param-aws --region "${PRIMARY_REGION}"
 
-run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-aws' --file './test-secure-aws.env' --region '${PRIMARY_REGION}'" \
-    "Read SecureString parameter (to file)"
+check_env_file_read "Read SecureString parameter (to file)" ./test-secure-aws.env SECURE_PARAM_AWS 'secure-value-1' \
+    --path /params2env-test/secure-param-aws --region "${PRIMARY_REGION}"
+
+aws_key_primary=$(param_type_and_key /params2env-test/secure-param-aws "${PRIMARY_REGION}")
+aws_key_replica=$(param_type_and_key /params2env-test/secure-param-aws "${SECONDARY_REGION}")
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-aws' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (--value flag)"
 
+check_type_and_key "Modify keeps type and KMS key (primary Region)" "$aws_key_primary" \
+    /params2env-test/secure-param-aws "${PRIMARY_REGION}"
+
+check_type_and_key "Modify keeps type and KMS key (replica Region)" "$aws_key_replica" \
+    /params2env-test/secure-param-aws "${SECONDARY_REGION}"
+
+check_env_read "Read modified SecureString parameter (replica Region)" SECURE_PARAM_AWS 'secure-value-2' \
+    --path /params2env-test/secure-param-aws --region "${SECONDARY_REGION}"
+
 run_cmd "echo 'modified-via-stdin' | $PARAMS2ENV modify --path '/params2env-test/secure-param-stdin' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (via stdin)"
 
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]]; then
+check_env_read "Read SecureString parameter modified via stdin (replica Region)" SECURE_PARAM_STDIN 'modified-via-stdin' \
+    --path /params2env-test/secure-param-stdin --region "${SECONDARY_REGION}"
+
+if [ "$USE_CUSTOM_KMS" = true ]; then
     echo -e "\n${GREEN}=== Testing SecureString Parameters (Customer Managed Key) ===${NC}"
 
-    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Create SecureString parameter (custom key)"
+    # With the test role, so the KMS statement of the test policy is tested too.
+    # One create per Region, so single-Region keys work too (no --replica).
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}' --role '${TEST_ROLE_ARN}'" \
+        "Create SecureString parameter (custom key, primary Region)"
 
-    run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}'" \
-        "Read SecureString parameter (default output)"
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${SECONDARY_REGION}:${AWS_ACCOUNT_ID}:key/${REPLICA_KEY_ID}' --region '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
+        "Create SecureString parameter (custom key, secondary Region)"
 
-    run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-custom' --file './test-secure-custom.env' --region '${PRIMARY_REGION}'" \
-        "Read SecureString parameter (to file)"
+    check_env_read "Read SecureString parameter (custom key)" SECURE_PARAM_CUSTOM 'secure-value-1' \
+        --path /params2env-test/secure-param-custom --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
 
-    run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-custom' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Modify SecureString parameter"
+    check_env_file_read "Read SecureString parameter (custom key, to file)" ./test-secure-custom.env SECURE_PARAM_CUSTOM 'secure-value-1' \
+        --path /params2env-test/secure-param-custom --region "${PRIMARY_REGION}" --role "${TEST_ROLE_ARN}"
+
+    custom_key_primary=$(param_type_and_key /params2env-test/secure-param-custom "${PRIMARY_REGION}")
+    custom_key_replica=$(param_type_and_key /params2env-test/secure-param-custom "${SECONDARY_REGION}")
+
+    run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-custom' --value 'secure-value-2' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
+        "Modify SecureString parameter (custom key)"
+
+    check_type_and_key "Modify keeps type and KMS key (custom key, primary Region)" "$custom_key_primary" \
+        /params2env-test/secure-param-custom "${PRIMARY_REGION}"
+
+    check_type_and_key "Modify keeps type and KMS key (custom key, replica Region)" "$custom_key_replica" \
+        /params2env-test/secure-param-custom "${SECONDARY_REGION}"
+
+    check_env_read "Read modified SecureString parameter (custom key, replica Region)" SECURE_PARAM_CUSTOM 'secure-value-2' \
+        --path /params2env-test/secure-param-custom --region "${SECONDARY_REGION}" --role "${TEST_ROLE_ARN}"
 fi
 
+echo -e "\n${GREEN}=== Testing Description ===${NC}"
+
+# C2: modify without --description must keep the stored description
+run_args "Create String parameter with description" \
+    "$PARAMS2ENV" create --path /params2env-test/description-param --value 'value-1' \
+    --type String --description 'params2env test description' --region "${PRIMARY_REGION}"
+
+run_args "Modify String parameter without description" \
+    "$PARAMS2ENV" modify --path /params2env-test/description-param --value 'value-2' --region "${PRIMARY_REGION}"
+
+echo "Running: Modify keeps the description"
+compare_value 'params2env test description' \
+    "$(param_description /params2env-test/description-param "${PRIMARY_REGION}")"
+
+echo -e "\n${GREEN}=== Testing Special Values ===${NC}"
+
+# One parameter per value, read in both formats. No eval, so values reach params2env unchanged.
+special_names=(dollar backtick quotes multiline mixed)
+# shellcheck disable=SC2016 # the values must not expand
+special_values=(
+    'cost $HOME ${PATH} $(id)'
+    'run `id` now'
+    "it's \"quoted\""
+    $'line one\nline two\nline three'
+    $'all $HOME `id`\nit\'s "quoted"\n\\ end'
+)
+for i in "${!special_names[@]}"; do
+    special_path="/params2env-test/special-${special_names[$i]}"
+    special_value=${special_values[$i]}
+
+    run_args "Create SecureString parameter (${special_names[$i]})" \
+        "$PARAMS2ENV" create --path "$special_path" --value "$special_value" \
+        --type SecureString --kms alias/aws/ssm --region "${PRIMARY_REGION}"
+
+    check_env_read "Read ${special_names[$i]} value (env)" SPECIAL_VALUE "$special_value" \
+        --path "$special_path" --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+
+    check_github_env_read "Read ${special_names[$i]} value (github-env)" ./test-github.env SPECIAL_VALUE "$special_value" \
+        --path "$special_path" --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+done
+
+# printf adds one trailing newline, which create removes from piped input (C1)
+multiline_value=${special_values[3]}
+echo "Running: Create SecureString parameter (multiline, via stdin)"
+if printf '%s\n' "$multiline_value" | "$PARAMS2ENV" create --path /params2env-test/special-stdin \
+    --type SecureString --kms alias/aws/ssm --region "${PRIMARY_REGION}"; then
+    echo -e "${GREEN}✓ Success${NC}"
+else
+    echo -e "${RED}✗ Failed${NC}"
+    exit 1
+fi
+
+check_env_read "Read multiline value created via stdin (env)" SPECIAL_VALUE "$multiline_value" \
+    --path /params2env-test/special-stdin --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+
+check_github_env_read "Read multiline value created via stdin (github-env)" ./test-github.env SPECIAL_VALUE "$multiline_value" \
+    --path /params2env-test/special-stdin --env SPECIAL_VALUE --region "${PRIMARY_REGION}"
+
 echo -e "\n${GREEN}=== Testing Configuration File ===${NC}"
+
+# Written here, so the tests above run without config
+cat > .params2env.yaml << EOF
+region: ${PRIMARY_REGION}
+replica: ${SECONDARY_REGION}
+role: ${TEST_ROLE_ARN}
+env_prefix: TEST
+upper: true
+params:
+  - name: /params2env-test/param1
+    env: PARAM_ONE
+    region: ${PRIMARY_REGION}
+  - name: /params2env-test/param2
+    env: PARAM_TWO
+    region: ${SECONDARY_REGION}
+EOF
 
 run_cmd "$PARAMS2ENV create --path '/params2env-test/param1' --value 'config-value-1' --type 'String'" \
     "Create first parameter from config"
@@ -794,11 +242,11 @@ run_cmd "$PARAMS2ENV create --path '/params2env-test/param1' --value 'config-val
 run_cmd "$PARAMS2ENV create --path '/params2env-test/param2' --value 'config-value-2' --type 'String'" \
     "Create second parameter from config"
 
-run_cmd "$PARAMS2ENV read" \
-    "Read all parameters from config"
+check_env_read "Read all parameters from config (first)" PARAM_ONE 'config-value-1'
+check_env_read "Read all parameters from config (second)" PARAM_TWO 'config-value-2'
 
-run_cmd "$PARAMS2ENV read --file './test-config.env'" \
-    "Read all parameters to file"
+check_env_file_read "Read all parameters to file (first)" ./test-config.env PARAM_ONE 'config-value-1'
+check_env_file_read "Read all parameters to file (second)" ./test-config.env PARAM_TWO 'config-value-2'
 
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/param1' --value 'config-value-1-modified'" \
     "Modify first parameter"
@@ -806,21 +254,8 @@ run_cmd "$PARAMS2ENV modify --path '/params2env-test/param1' --value 'config-val
 run_cmd "$PARAMS2ENV modify --path '/params2env-test/param2' --value 'config-value-2-modified'" \
     "Modify second parameter"
 
-run_cmd_expect_fail() {
-    local cmd=$1
-    local description=$2
-
-    echo -n "Running: $description"
-    echo "$cmd"
-
-    if eval "$cmd" >/dev/null 2>&1; then
-        echo -e "${RED}✗ Failed - should have failed but succeeded${NC}"
-        return 1
-    else
-        echo -e "${GREEN}✓ Success - correctly failed as expected${NC}"
-        return 0
-    fi
-}
+# The config sets a replica, which would break deletes of single-Region parameters below
+rm -f .params2env.yaml
 
 echo -e "\n${GREEN}=== Testing Error Scenarios ===${NC}"
 
@@ -846,7 +281,8 @@ else
     echo -e "${GREEN}✓ Success - correctly failed as expected${NC}"
 fi
 
-run_cmd_expect_fail "$PARAMS2ENV create --path 'invalid-path-no-slash' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
+# Flat names are valid (C9), so the invalid path has a '/' but no leading '/'
+run_cmd_expect_fail "$PARAMS2ENV create --path 'params2env-test/no-leading-slash' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with invalid path format (should fail)"
 
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/param with spaces' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
@@ -858,13 +294,6 @@ run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/invalid-kms-tes
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/invalid-region-test' --value 'test' --type 'String' --region 'invalid-region-123'" \
     "Create parameter with invalid region (should fail)"
 
-special_chars_value='value with special chars: !@#$%^&*(){}[]|\:;"<>?,./'
-run_cmd "$PARAMS2ENV create --path '/params2env-test/special-chars' --value '$special_chars_value' --type 'String' --region '${PRIMARY_REGION}'" \
-    "Create parameter with special characters"
-
-run_cmd "$PARAMS2ENV read --path '/params2env-test/special-chars' --region '${PRIMARY_REGION}'" \
-    "Read parameter with special characters"
-
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/empty-value' --value '' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with empty value (should fail)"
 
@@ -872,37 +301,27 @@ long_param_name="/params2env-test/$(printf 'a%.0s' {1..2000})"
 run_cmd_expect_fail "$PARAMS2ENV create --path '$long_param_name' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with very long name (should fail)"
 
-echo -e "\n${GREEN}=== Cleanup ===${NC}"
+echo -e "\n${GREEN}=== Testing Delete ===${NC}"
 
-echo -e "${YELLOW}Cleaning up SSM parameters...${NC}"
-for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2" "/params2env-test/special-chars"; do
+for param in "/params2env-test/string-param" "/params2env-test/string-param-stdin" "/params2env-test/string-param-no-role" "/params2env-test/secure-param-aws" "/params2env-test/secure-param-stdin" "/params2env-test/param1" "/params2env-test/param2"; do
     run_cmd "$PARAMS2ENV delete --path '$param' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Delete parameter: $param" || true
+        "Delete parameter: $param"
 done
 
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]]; then
-    run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Delete SecureString parameter (custom key)" || true
+# The special values and the description parameter exist only in the primary Region
+for name in "${special_names[@]}" stdin; do
+    run_cmd "$PARAMS2ENV delete --path '/params2env-test/special-${name}' --region '${PRIMARY_REGION}'" \
+        "Delete parameter: /params2env-test/special-${name}"
+done
+
+run_cmd "$PARAMS2ENV delete --path '/params2env-test/description-param' --region '${PRIMARY_REGION}'" \
+    "Delete parameter: /params2env-test/description-param"
+
+if [ "$USE_CUSTOM_KMS" = true ]; then
+    run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}' --role '${TEST_ROLE_ARN}'" \
+        "Delete SecureString parameter (custom key)"
 fi
 
-echo -e "\n${YELLOW}Cleaning up test files...${NC}"
-rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template
-
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]] && [ "$KMS_KEYS_CREATED" = true ]; then
-    echo -e "\n${YELLOW}Do you want to schedule KMS keys for deletion? [y/N]${NC}"
-    echo -e "${RED}Warning: Keys will be scheduled for deletion in 7 days${NC}"
-    read -r delete_kms
-    if [[ $delete_kms =~ ^[Yy]$ ]]; then
-        echo -e "${YELLOW}Scheduling KMS keys for deletion...${NC}"
-        cleanup_kms "$PRIMARY_REGION"
-        cleanup_kms "$SECONDARY_REGION"
-    else
-        echo -e "${YELLOW}KMS keys will be retained. You can delete them manually later using:${NC}"
-        echo "aws kms schedule-key-deletion --key-id $PRIMARY_KEY_ID --pending-window-in-days 7 --region $PRIMARY_REGION"
-        echo "aws kms schedule-key-deletion --key-id $REPLICA_KEY_ID --pending-window-in-days 7 --region $SECONDARY_REGION"
-    fi
-fi
-
-cleanup_iam
+cleanup
 
 echo -e "\n${GREEN}Integration tests completed!${NC}"

@@ -19,6 +19,7 @@ import (
 	"github.com/aws/smithy-go"
 )
 
+// Errors returned by the client methods.
 var (
 	ErrEmptyRegion     = errors.New("region is required")
 	ErrEmptyName       = errors.New("parameter name is required")
@@ -29,24 +30,28 @@ var (
 	ErrNotFound        = errors.New("parameter not found")
 )
 
+// SSM parameter types supported by this tool.
 const (
 	ParameterTypeString       = "String"
 	ParameterTypeSecureString = "SecureString"
 )
 
+// SSMAPI is the subset of the SSM client used here. Tests replace it with a mock.
 type SSMAPI interface {
 	GetParameter(ctx context.Context, params *ssm.GetParameterInput, optFns ...func(*ssm.Options)) (*ssm.GetParameterOutput, error)
 	PutParameter(ctx context.Context, params *ssm.PutParameterInput, optFns ...func(*ssm.Options)) (*ssm.PutParameterOutput, error)
 	DeleteParameter(ctx context.Context, params *ssm.DeleteParameterInput, optFns ...func(*ssm.Options)) (*ssm.DeleteParameterOutput, error)
 }
 
+// Client runs SSM parameter operations in one Region.
 type Client struct {
 	SSMClient SSMAPI
 }
 
+// NewClientFunc creates a Client for a Region and an optional role ARN.
 type NewClientFunc func(context.Context, string, string) (*Client, error)
 
-// Creates SSM client. If role is provided, assumes it via STS first.
+// DefaultNewClient creates an SSM client. If role is provided, it assumes it via STS first.
 var DefaultNewClient NewClientFunc = func(ctx context.Context, region, role string) (*Client, error) {
 	if region == "" {
 		return nil, ErrEmptyRegion
@@ -68,14 +73,20 @@ var DefaultNewClient NewClientFunc = func(ctx context.Context, region, role stri
 	}, nil
 }
 
-var NewClient = DefaultNewClient // override for tests
+// NewClient creates the Client used by the commands. Tests override it.
+var NewClient = DefaultNewClient
 
+// GetParameter returns the decrypted value of a parameter.
 func (c *Client) GetParameter(ctx context.Context, name string) (string, error) {
+	return c.getParameter(ctx, name, true)
+}
+
+// Without decryption, a SecureString value stays encrypted and needs no kms:Decrypt.
+func (c *Client) getParameter(ctx context.Context, name string, withDecryption bool) (string, error) {
 	if name == "" {
 		return "", ErrEmptyName
 	}
 
-	withDecryption := true
 	input := &ssm.GetParameterInput{
 		Name:           &name,
 		WithDecryption: &withDecryption,
@@ -83,12 +94,12 @@ func (c *Client) GetParameter(ctx context.Context, name string) (string, error) 
 
 	output, err := c.SSMClient.GetParameter(ctx, input)
 	if err != nil {
-		var pnf *ssmtypes.ParameterNotFound
-		if errors.As(err, &pnf) {
+		_, isNotFound := errors.AsType[*ssmtypes.ParameterNotFound](err)
+		if isNotFound {
 			return "", fmt.Errorf("%w: %s", ErrNotFound, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return "", fmt.Errorf("%w to get parameter %s", ErrNoAccess, name)
 			}
@@ -103,6 +114,7 @@ func (c *Client) GetParameter(ctx context.Context, name string) (string, error) 
 	return *output.Parameter.Value, nil
 }
 
+// CreateParameter writes a new parameter, or replaces an existing one if overwrite is true.
 func (c *Client) CreateParameter(ctx context.Context, name, value, description string, paramType string, kmsKeyID *string, overwrite bool) error {
 	if name == "" {
 		return ErrEmptyName
@@ -115,11 +127,15 @@ func (c *Client) CreateParameter(ctx context.Context, name, value, description s
 	}
 
 	input := &ssm.PutParameterInput{
-		Name:        &name,
-		Value:       &value,
-		Type:        ssmtypes.ParameterType(paramType),
-		Overwrite:   &overwrite,
-		Description: &description,
+		Name:      &name,
+		Value:     &value,
+		Type:      ssmtypes.ParameterType(paramType),
+		Overwrite: &overwrite,
+	}
+
+	// An empty description is not sent, so an overwrite does not clear the stored one
+	if description != "" {
+		input.Description = &description
 	}
 
 	if kmsKeyID != nil && paramType == ParameterTypeSecureString {
@@ -128,12 +144,12 @@ func (c *Client) CreateParameter(ctx context.Context, name, value, description s
 
 	output, err := c.SSMClient.PutParameter(ctx, input)
 	if err != nil {
-		var pae *ssmtypes.ParameterAlreadyExists
-		if errors.As(err, &pae) {
+		_, isExists := errors.AsType[*ssmtypes.ParameterAlreadyExists](err)
+		if isExists {
 			return fmt.Errorf("%w: %s", ErrParameterExists, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to create parameter %s", ErrNoAccess, name)
 			}
@@ -147,7 +163,7 @@ func (c *Client) CreateParameter(ctx context.Context, name, value, description s
 	return nil
 }
 
-// Checks param exists first to avoid accidental creation.
+// ModifyParameter changes the value of a parameter. It checks that the parameter exists first, to avoid accidental creation.
 func (c *Client) ModifyParameter(ctx context.Context, name, value, description string) error {
 	if name == "" {
 		return ErrEmptyName
@@ -156,7 +172,7 @@ func (c *Client) ModifyParameter(ctx context.Context, name, value, description s
 		return ErrEmptyValue
 	}
 
-	_, err := c.GetParameter(ctx, name)
+	_, err := c.getParameter(ctx, name, false)
 	if err != nil {
 		return err
 	}
@@ -174,8 +190,8 @@ func (c *Client) ModifyParameter(ctx context.Context, name, value, description s
 
 	output, err := c.SSMClient.PutParameter(ctx, input)
 	if err != nil {
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to modify parameter %s", ErrNoAccess, name)
 			}
@@ -189,6 +205,7 @@ func (c *Client) ModifyParameter(ctx context.Context, name, value, description s
 	return nil
 }
 
+// DeleteParameter deletes a parameter.
 func (c *Client) DeleteParameter(ctx context.Context, name string) error {
 	if name == "" {
 		return ErrEmptyName
@@ -200,12 +217,12 @@ func (c *Client) DeleteParameter(ctx context.Context, name string) error {
 
 	_, err := c.SSMClient.DeleteParameter(ctx, input)
 	if err != nil {
-		var pnf *ssmtypes.ParameterNotFound
-		if errors.As(err, &pnf) {
+		_, isNotFound := errors.AsType[*ssmtypes.ParameterNotFound](err)
+		if isNotFound {
 			return fmt.Errorf("%w: %s", ErrNotFound, name)
 		}
-		var ae smithy.APIError
-		if errors.As(err, &ae) {
+		ae, isAPIError := errors.AsType[smithy.APIError](err)
+		if isAPIError {
 			if ae.ErrorCode() == "AccessDeniedException" {
 				return fmt.Errorf("%w to delete parameter %s", ErrNoAccess, name)
 			}

@@ -18,6 +18,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        INPUT_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
 
@@ -34,10 +35,15 @@ runs:
 
         OS="${RUNNER_OS,,}"
 
-        VERSION="${{ inputs.version }}"
+        VERSION="$INPUT_VERSION"
+
+        if [ "$VERSION" != "latest" ] && ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version '$VERSION'. Use 'latest' or x.y.z."
+            exit 1
+        fi
 
         if [ "$VERSION" = "latest" ]; then
-            VERSION=$(gh release list --repo wombelix/params2env --limit 1 --json tagName | jq -r '.[0].tagName')
+            VERSION=$(gh release view --repo wombelix/params2env --json tagName --jq '.tagName')
             VERSION="${VERSION#v}"
             echo "Resolved latest release version: $VERSION"
         fi
@@ -57,6 +63,18 @@ runs:
             exit 1
         fi
         echo "$CHECKSUM_LINE" | sha256sum -c -
+
+        # Releases before 1.0.0 have no attestations
+        FIRST_ATTESTED="1.0.0"
+        OLDEST=$(printf '%s\n%s\n' "$VERSION" "$FIRST_ATTESTED" | sort -V | head -n 1)
+        if [ "$OLDEST" = "$FIRST_ATTESTED" ]; then
+            echo "Verifying build attestation..."
+            gh attestation verify "${ARCHIVE}" \
+                -R wombelix/params2env \
+                --signer-workflow wombelix/params2env/.github/workflows/release.yml
+        else
+            echo "::notice::params2env ${VERSION} has no build attestation, only the checksum was verified."
+        fi
 
         echo "Extracting and installing params2env..."
         tar xzf "${ARCHIVE}" || { echo "Failed to extract ${ARCHIVE}"; exit 1; }

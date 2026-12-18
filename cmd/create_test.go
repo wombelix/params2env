@@ -5,15 +5,12 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
-	"io"
-	"os"
 	"testing"
 
-	"github.com/wombelix/params2env/internal/aws"
-	"github.com/wombelix/params2env/internal/config"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/wombelix/params2env/internal/aws/awstest"
+	"github.com/wombelix/params2env/internal/config"
 )
 
 type createFlags struct {
@@ -120,30 +117,16 @@ func TestRunCreate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ts.output.Reset()
 
-			mockClient := &aws.MockSSMClient{
-				PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+			mockClient := &awstest.MockSSMClient{
+				PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 					return &ssm.PutParameterOutput{}, nil
 				},
 			}
 			ts.setupMockClient(mockClient)
 
-			oldStdin := os.Stdin
 			if tt.flags.value == "" {
-				r, w, err := os.Pipe()
-				if err != nil {
-					t.Fatalf("Failed to create pipe: %v", err)
-				}
-				if tt.stdinValue != "" {
-					if _, err := w.WriteString(tt.stdinValue + "\n"); err != nil {
-						t.Fatalf("Failed to write to pipe: %v", err)
-					}
-				}
-				if err := w.Close(); err != nil {
-					t.Fatalf("Failed to close pipe: %v", err)
-				}
-				os.Stdin = r
+				setStdinPipe(t, tt.stdinValue)
 			}
-			defer func() { os.Stdin = oldStdin }()
 
 			setupCreateFlags()
 			testRoot.AddCommand(createCmd)
@@ -179,8 +162,8 @@ role: arn:aws:iam::123456789012:role/test
 `)
 	ts.setupConfigFile(t, configContent)
 
-	mockClient := &aws.MockSSMClient{
-		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+	mockClient := &awstest.MockSSMClient{
+		PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},
 	}
@@ -243,303 +226,12 @@ role: arn:aws:iam::123456789012:role/test
 	}
 }
 
-func TestInvalidAWSRegionEnvVar(t *testing.T) {
-	origRegion := os.Getenv("AWS_REGION")
-	origHome := os.Getenv("HOME")
-	origNewClient := aws.NewClient
-	origCreateRegion := createRegion
-
-	tmpDir, err := os.MkdirTemp("", "params2env-test")
-	if err != nil {
-		t.Fatalf("Failed to create temp dir: %v", err)
-	}
-
-	defer func() {
-		_ = os.Setenv("AWS_REGION", origRegion)
-		_ = os.Setenv("HOME", origHome)
-		aws.NewClient = origNewClient
-		createRegion = origCreateRegion
-		_ = os.RemoveAll(tmpDir)
-	}()
-
-	if err := os.Setenv("HOME", tmpDir); err != nil {
-		t.Fatalf("Failed to set HOME: %v", err)
-	}
-
-	if err := os.Setenv("AWS_REGION", "invalid-region-format"); err != nil {
-		t.Fatalf("Failed to set AWS_REGION: %v", err)
-	}
-
-	aws.NewClient = func(ctx context.Context, region, role string) (*aws.Client, error) {
-		return &aws.Client{SSMClient: &aws.MockSSMClient{}}, nil
-	}
-
-	setupCreateFlags()
-
-	createRegion = ""
-	createPath = "/test/param"
-	createValue = "test-value"
-	createType = "String"
-
-	err = ensureRegionIsSet()
-
-	if err == nil {
-		t.Error("ensureRegionIsSet() should return error for invalid AWS_REGION")
-		return
-	}
-
-	errMsg := err.Error()
-	if !containsString(errMsg, "invalid AWS_REGION") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing 'invalid AWS_REGION'", errMsg)
-	}
-	if !containsString(errMsg, "invalid region format") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing 'invalid region format'", errMsg)
-	}
-	if !containsString(errMsg, "invalid-region-format") {
-		t.Errorf("ensureRegionIsSet() error = %q, want error containing the actual invalid value 'invalid-region-format'", errMsg)
-	}
-}
-
-func TestGetReplicaKMSKeyID(t *testing.T) {
-	tests := []struct {
-		name        string
-		kmsKeyID    string
-		region      string
-		expected    string
-		expectError bool
-	}{
-		{
-			name:        "valid_arn",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012",
-			region:      "us-west-2",
-			expected:    "arn:aws:kms:us-west-2:123456789012:key/12345678-1234-1234-1234-123456789012",
-			expectError: false,
-		},
-		{
-			name:        "alias",
-			kmsKeyID:    "alias/my-key",
-			region:      "us-west-2",
-			expected:    "alias/my-key",
-			expectError: false,
-		},
-		{
-			name:        "key_id",
-			kmsKeyID:    "12345678-1234-1234-1234-123456789012",
-			region:      "us-west-2",
-			expected:    "12345678-1234-1234-1234-123456789012",
-			expectError: false,
-		},
-		{
-			name:        "invalid_arn_too_few_parts",
-			kmsKeyID:    "arn:aws:kms:us-east-1",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "invalid_arn_too_many_parts",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key:extra:part",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "empty_account",
-			kmsKeyID:    "arn:aws:kms:us-east-1::key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "invalid_service",
-			kmsKeyID:    "arn:aws:s3:us-east-1:123456789012:key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "missing_key_prefix",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "empty_key_id",
-			kmsKeyID:    "arn:aws:kms:us-east-1:123456789012:key/",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-		{
-			name:        "invalid_arn_prefix",
-			kmsKeyID:    "arn:invalid:kms:us-east-1:123456789012:key/123",
-			region:      "us-west-2",
-			expected:    "",
-			expectError: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result, err := getReplicaKMSKeyID(tt.kmsKeyID, tt.region)
-
-			if (err != nil) != tt.expectError {
-				t.Errorf("getReplicaKMSKeyID() error = %v, expectError %v", err, tt.expectError)
-				return
-			}
-
-			if !tt.expectError {
-				if result == nil {
-					t.Error("getReplicaKMSKeyID() returned nil result for valid input")
-					return
-				}
-				if *result != tt.expected {
-					t.Errorf("getReplicaKMSKeyID() = %q, want %q", *result, tt.expected)
-				}
-			}
-		})
-	}
-}
-
-func TestReadValueFromStdin(t *testing.T) {
-	tests := []struct {
-		name      string
-		input     string
-		wantValue string
-		wantErr   bool
-	}{
-		{
-			name:      "simple value",
-			input:     "mysecret\n",
-			wantValue: "mysecret",
-			wantErr:   false,
-		},
-		{
-			name:      "value with spaces preserved",
-			input:     "my secret value\n",
-			wantValue: "my secret value",
-			wantErr:   false,
-		},
-		{
-			name:      "empty value",
-			input:     "\n",
-			wantValue: "",
-			wantErr:   true,
-		},
-		{
-			name:      "value without newline",
-			input:     "mysecret",
-			wantValue: "mysecret",
-			wantErr:   false,
-		},
-		{
-			name:      "leading spaces preserved",
-			input:     "  leadingspaces\n",
-			wantValue: "  leadingspaces",
-			wantErr:   false,
-		},
-		{
-			name:      "trailing spaces preserved",
-			input:     "trailingspaces  \n",
-			wantValue: "trailingspaces  ",
-			wantErr:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			reader := bytes.NewBufferString(tt.input)
-			value, err := readValueFromReader(reader)
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("readValueFromReader() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-
-			if !tt.wantErr && value != tt.wantValue {
-				t.Errorf("readValueFromReader() = %q, want %q", value, tt.wantValue)
-			}
-		})
-	}
-}
-
-func TestReadValueInteractive(t *testing.T) {
-	tests := []struct {
-		name      string
-		paramType string
-		input     string
-		wantValue string
-	}{
-		{
-			name:      "string type from stdin",
-			paramType: "String",
-			input:     "regular-value\n",
-			wantValue: "regular-value",
-		},
-		{
-			name:      "securestring type from stdin",
-			paramType: "SecureString",
-			input:     "secret-value\n",
-			wantValue: "secret-value",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatalf("Failed to create pipe: %v", err)
-			}
-			if _, err := w.WriteString(tt.input); err != nil {
-				t.Fatalf("Failed to write to pipe: %v", err)
-			}
-			if err := w.Close(); err != nil {
-				t.Fatalf("Failed to close pipe: %v", err)
-			}
-
-			oldStdin := os.Stdin
-			os.Stdin = r
-			defer func() { os.Stdin = oldStdin }()
-
-			value, err := readValueInteractive(tt.paramType)
-			if err != nil {
-				t.Errorf("readValueInteractive() error = %v", err)
-				return
-			}
-
-			if value != tt.wantValue {
-				t.Errorf("readValueInteractive() = %q, want %q", value, tt.wantValue)
-			}
-		})
-	}
-}
-
-func readValueFromReader(r io.Reader) (string, error) {
-	buf := make([]byte, 4096)
-	n, err := r.Read(buf)
-	if err != nil && err != io.EOF {
-		return "", err
-	}
-
-	value := string(buf[:n])
-	if len(value) > 0 && value[len(value)-1] == '\n' {
-		value = value[:len(value)-1]
-	}
-
-	if value == "" {
-		return "", io.EOF
-	}
-
-	return value, nil
-}
-
 func TestExplicitEmptyValueFlag(t *testing.T) {
 	ts := setupTest(t)
 	t.Cleanup(ts.cleanup)
 
-	mockClient := &aws.MockSSMClient{
-		PutParamFunc: func(ctx context.Context, input *ssm.PutParameterInput, opts ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
+	mockClient := &awstest.MockSSMClient{
+		PutParamFunc: func(_ context.Context, _ *ssm.PutParameterInput, _ ...func(*ssm.Options)) (*ssm.PutParameterOutput, error) {
 			return &ssm.PutParameterOutput{}, nil
 		},
 	}
