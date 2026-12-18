@@ -64,8 +64,8 @@ runs:
         fi
         echo "$CHECKSUM_LINE" | sha256sum -c -
 
-        # Releases before 0.7.0 have no attestations
-        FIRST_ATTESTED="0.7.0"
+        # Releases before 1.0.0 have no attestations
+        FIRST_ATTESTED="1.0.0"
         OLDEST=$(printf '%s\n%s\n' "$VERSION" "$FIRST_ATTESTED" | sort -V | head -n 1)
         if [ "$OLDEST" = "$FIRST_ATTESTED" ]; then
             echo "Verifying build attestation..."

@@ -880,7 +880,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.5
+Next step: 8.6
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -942,7 +942,8 @@ Next step: 8.5
 | 8.3f | C2 | done | New section "Testing Description": create a String with `--description`, modify it without one, and compare the stored description. New `param_description` in `checks.sh`. Since 5.2, modify does not send an empty description, so the test checks that the description stays. Deferred task 1 closes after an AWS run passes. |
 | 8.4 | H1-H5, C7 | done | Action examples now pin `@v0.6.0`, the first tag with `action.yml` (approved). The `--kms` row and a section on KMS keys with `--replica` follow C5 (added on request). The `github-env` text follows A5, the naming and output text follow A1, A4, A7 and B3, and the config reference follows B4 and B6. Makefile section replaced by the Taskfile tasks. The Integration Tests section follows 8.1 to 8.3f. The modify text says type, KMS key and description stay (8.3e, 8.3f). The changelog with the breaking changes moves to 8.5 (approved). README now 519 lines, a little above the 500 line aim for docs. |
 | 8.4b | C5 (alias ARN) | done | Added on request. `getReplicaKMSKeyID` returned an alias ARN unchanged, so the replica Region got the alias ARN of the primary Region. An alias exists per account and Region (KMS developer guide, "Aliases in AWS KMS"). An alias ARN now gets the replica Region, like a `mrk-` key ARN. Test case `alias_arn` updated. README sentence added. Not verified: that SSM rejects a key ARN of another Region, the PutParameter reference does not say. Add to the breaking changes in 8.5. |
-| 8.5 | breaking footers | todo | Done by the user: reword and force-push (approved). Version `1.0.0` (approved). A5 and A6 added to the breaking changes (approved). |
+| 8.5 | breaking footers | done | Version `1.0.0` and A5, A6 as breaking (approved). Instead of 14 manual rewords (approved): `git filter-branch --msg-filter` with a script that reads the footer table, run on `origin/main..review`. Trees before and after are identical, 14 footers, `cz bump --dry-run` shows `0.6.0 → 1.0.0` and all 14 under `BREAKING CHANGE`. Pushed by the user with `--force-with-lease`. |
+| 8.5b | F6 (version) | done | Added on request. `FIRST_ATTESTED` in `action.yml` from `0.7.0` to `1.0.0`, because the next release is `1.0.0`. The check gave the same result before, only the number and comment were inexact. |
 | 8.6 | deferred 2 (PR part) | todo | |
 | 8.7 | deferred 4 | todo | |
 | 8.8 | merge | todo | |
