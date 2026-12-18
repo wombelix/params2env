@@ -837,7 +837,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.2b
+Next step: 8.3
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -889,9 +889,9 @@ Next step: 8.2b
 | 7.4e | D8 gocognit, nestif in tests | done | New helpers in `cmd/helpers_test.go`: `setStdinPipe`, `startStdoutCapture` with `stop`, `assertFileMode`. `TestRunRead` lost a file check that could never run: `registerReadFlags` resets `readFile`, and file cases expect no stdout. `TestDeleteReplicaNotFound` lost the `primaryError` field, which was `nil` in every case. Test run count stays at 361. Full lint reports 0 issues, so D8 is closed. |
 | 8.1 | G1, G2, G3 | done | `check_existing_kms_keys` was removed here, not in 8.2, because it held one of the `setup_kms_keys` calls. `configure_kms` now uses existing keys only when both IDs are set, and exits if `describe-key` fails for either. The custom key test creates the parameter once per Region, so single-Region keys work. Checked with `bash -n` and shellcheck only, a real run is deferred task 1. |
 | 8.2 | G4, G5, G6 | done | G4 removed four functions, the fifth went in 8.1. Key IDs must be a UUID or `mrk-` ID, because the script builds key ARNs from them. The KMS statement lists the two given keys and exists only with custom keys. No `alias/aws/ssm` entry: the SSM docs say access to the `aws/ssm` key cannot be controlled by IAM, and its key policy allows all principals in the account. The root fallback for IAM Identity Center roles is documented in a comment and printed when it applies. |
-| 8.2b | G (length) | todo | Added on request. The script is above 500 lines. |
+| 8.2b | G (length) | done | Added on request. Script from 709 to 636 lines, 495 without blank and comment lines. New `list_test_params`. `cleanup_existing_resources` merged into `check_existing_resources`, its only caller. `IAM_RESOURCES_CREATED` removed: `cleanup_iam` ignores missing resources. `cleanup` runs once, also at the end of a successful run. New `TEST_ROLE_ARN` and `TEST_POLICY_ARN`. Stricter trust policy for IAM Identity Center roles (approved): account principal plus `ArnLike` on `aws:PrincipalArn` with the `aws-reserved/sso.amazonaws.com/` path, as in the IAM Identity Center docs. The KMS statement stays. Split decided after 8.3. |
 | 8.3 | G7 | todo | |
-| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role makes the test role trust the whole account (8.2). |
+| 8.4 | H1-H5, C7 | todo | Also fix the `github-env` text in `README.md` (line 153 at `99b8f72`): mask commands are printed only inside GitHub Actions (A5, step 2.5). Fix the "Integration Tests" section: the script no longer creates KMS keys (8.1), key IDs must be plain IDs (8.2), and an IAM Identity Center role is trusted through the account with an `ArnLike` condition (8.2b). |
 | 8.5 | E5, release | todo | |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
