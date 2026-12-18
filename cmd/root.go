@@ -8,6 +8,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 	"github.com/wombelix/params2env/internal/logger"
@@ -32,7 +33,11 @@ across regions and secure string parameters using KMS keys.`,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if showVersion {
-				fmt.Printf("params2env version %s (commit %s, built on %s)\n", version, commit, date)
+				// info is nil when the binary has no build info
+				info, _ := debug.ReadBuildInfo()
+				ld := versionInfo{version: version, commit: commit, date: date}
+				shown := resolveVersion(ld, info)
+				fmt.Printf("params2env version %s (commit %s, built on %s)\n", shown.version, shown.commit, shown.date)
 				return nil
 			}
 			return cmd.Help()
