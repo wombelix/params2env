@@ -28,7 +28,7 @@ SPDX-License-Identifier: Apache-2.0
   * [YAML configuration file reference](#yaml-configuration-file-reference)
     * [Trust model](#trust-model)
 * [Build and Test](#build-and-test)
-  * [Makefile](#makefile)
+  * [Taskfile](#taskfile)
   * [Integration Tests](#integration-tests)
 * [Source](#source)
 * [Contribute](#contribute)
@@ -46,19 +46,19 @@ Use the reusable action to install params2env in your
 workflows (Linux runners only):
 
 ```yaml
-- uses: wombelix/params2env@v0.5.0
+- uses: wombelix/params2env@v0.6.0
 ```
 
 This installs the latest released version of the CLI.
 To pin a specific CLI version:
 
 ```yaml
-- uses: wombelix/params2env@v0.5.0
+- uses: wombelix/params2env@v0.6.0
   with:
     version: 0.4.0
 ```
 
-The action version (e.g., `@v0.5.0`) and CLI version
+The action version (e.g., `@v0.6.0`) and CLI version
 can differ, allowing you to use a newer action while
 pinning the CLI.
 
@@ -110,9 +110,13 @@ Global flags:
 
 | Flag | Description |
 | ------------ | ----------------------------------------------------------------- |
-| `--loglevel` | `debug`, `info`, `warn`, `error`, `fatal`, `panic` (default: `info`) |
+| `--loglevel` | `debug`, `info`, `warn`, `error` (default: `info`) |
 | `--version` | Print version |
 | `--help` | Print help |
+
+The AWS Region comes from `--region`, then the config file `region`,
+then the `AWS_REGION` env var. `AWS_DEFAULT_REGION` and the Region of
+an AWS profile are not used.
 
 ### Subcommand: read
 
@@ -121,16 +125,17 @@ Global flags:
 | `--region` | AWS region (or config file region, or `AWS_REGION` env var) |
 | `--path` | Parameter path (required) |
 | `--role` | IAM role ARN to assume |
-| `--file` | Output file (default: stdout) |
+| `--file` | Output file (default: stdout). `env` overwrites the file, `github-env` appends |
 | `--format` | Output format: `env` or `github-env` (default: `env`) |
 | `--upper` | Uppercase env var names (default: `true`) |
-| `--env-prefix` | Prefix for env var names |
+| `--env-prefix` | Prefix for env var names derived from the path |
 | `--env` | Custom env var name (overrides auto-generated name) |
 
 **Environment variable naming:**
 
 By default, the env var name is the last segment of the
-parameter path. With `--upper` (enabled by default), it
+parameter path, with `-` and `.` replaced by `_`. The prefix is
+added with `_` between. With `--upper` (enabled by default), it
 gets uppercased.
 
 | Parameter Path | `--env-prefix` | `--upper` | Result |
@@ -140,20 +145,32 @@ gets uppercased.
 | `/app/db_password` | - | false | `db_password` |
 
 Use `--env` to set a fully custom name when
-auto-generation doesn't fit.
+auto-generation doesn't fit. A custom name gets no prefix,
+but `--upper` still applies.
+
+Every final name must match `^[A-Za-z_][A-Za-z0-9_]*$`,
+otherwise params2env stops with an error.
 
 **Output formats:**
 
 | Format | Output | Use case |
 | ----------------- | -------------------- | ------------------------------------- |
-| `env` (default) | `export KEY="value"` | Shell sourcing |
-| `github-env` | `KEY=value` | GitHub Actions with automatic masking |
+| `env` (default) | `export KEY='value'` | Shell sourcing |
+| `github-env` | `KEY<<delimiter` block | GitHub Actions with automatic masking |
+
+The `env` format quotes values in single quotes, so `eval` and
+`source` never expand `$`, backticks or `$(...)` in a value.
+The `github-env` format writes each value between a random
+delimiter, so multi-line values work.
 
 **GitHub Actions usage:**
 
-The `github-env` format outputs masking commands
-(`::add-mask::value`) to stdout and appends `KEY=value`
-to the `$GITHUB_ENV` file.
+The `github-env` format appends each value to the
+`$GITHUB_ENV` file, or to `--file`. Inside GitHub Actions
+(`GITHUB_ACTIONS=true`) it also prints masking commands
+(`::add-mask::value`) to stdout. Outside GitHub Actions it
+prints no masking commands, so the value never shows on
+the terminal.
 
 ```bash
 # GitHub Actions workflow
@@ -171,8 +188,7 @@ Example:
 ```bash
 params2env read --region "eu-central-1" --path "/my/secret" \
   --role "arn:aws:iam::111122223333:role/my-role" \
-  --file "~/.my-secret" --upper "false" \
-  --env-prefix "my_" --env "secret"
+  --file ~/.my-secret --upper=false --env "my_secret"
 
 # GitHub Actions format
 params2env read --path "/app/db-password" --format github-env
@@ -184,7 +200,7 @@ params2env read --path "/app/config" --format env
 Result in `~/.my-secret`:
 
 ```bash
-export my_secret="<secret-value>"
+export my_secret='<secret-value>'
 ```
 
 To set env vars in your shell:
@@ -207,7 +223,7 @@ source <(params2env read --path "/my/secret")
 | `--description` | Parameter description |
 | `--value` | Parameter value (optional, see below) |
 | `--type` | `String` or `SecureString` (default: `String`) |
-| `--kms` | KMS Key ID for SecureString (e.g., `alias/aws/ssm` or `alias/myapp-key`) |
+| `--kms` | KMS key for SecureString: key ID, `mrk-` ID, alias, key ARN or alias ARN (see below) |
 | `--role` | IAM role ARN to assume |
 | `--overwrite` | Overwrite existing (default: `false`) |
 
@@ -217,19 +233,29 @@ source <(params2env read --path "/my/secret")
 1. Piped stdin (e.g., `echo "secret" | params2env create ...`)
 1. Interactive prompt (SecureString: hidden, String: visible)
 
+Piped input is read completely, one trailing newline is removed.
+`--value` shows the value in the shell history and the process
+list. Use stdin or the prompt for secrets.
+
+**KMS key with `--replica`:** the key must exist in both Regions.
+Use an alias that exists in both Regions or a multi-Region key
+(`mrk-` ID or ARN). The Region of a multi-Region key ARN is
+replaced with the replica Region. A single-Region key ID or ARN
+fails before any write.
+
 Example:
 
 ```bash
-params2env create --region "eu-central-1" --replica "eu-west-1" \
+# Pipe value to avoid shell history
+echo "S3cr3t" | params2env create --region "eu-central-1" --replica "eu-west-1" \
   --path "/my/secret" \
   --description "Secret stored as SecureString" \
-  --value "S3cr3t" --type "SecureString" \
+  --type "SecureString" \
   --kms "alias/myapp-key" \
   --role "arn:aws:iam::111122223333:role/my-role"
 
-# Pipe value to avoid shell history
-echo "S3cr3t" | params2env create --path "/my/secret" \
-  --type "SecureString" --kms "alias/myapp-key"
+# Value as flag, only for values that are not secret
+params2env create --path "/my/config" --value "some-value"
 
 # AWS managed key
 params2env create --path "/my/secret" --type "SecureString" --kms "alias/aws/ssm"
@@ -255,17 +281,17 @@ params2env create --path "/my/secret" --type "SecureString" --kms "alias/myapp-k
 1. Piped stdin (e.g., `echo "newvalue" | params2env modify ...`)
 1. Interactive prompt
 
+Modify keeps the type and the KMS key. Without
+`--description` the stored description stays.
+
 Example:
 
 ```bash
-params2env modify --region "eu-central-1" --replica "eu-west-1" \
+# Pipe value to avoid shell history
+echo "NewS3cr3t" | params2env modify --region "eu-central-1" --replica "eu-west-1" \
   --path "/my/secret" \
   --description "Secret stored as SecureString" \
-  --value "S3cr3t" \
   --role "arn:aws:iam::111122223333:role/my-role"
-
-# Pipe value
-echo "NewValue" | params2env modify --path "/my/secret"
 
 # Interactive
 params2env modify --path "/my/secret"
@@ -294,10 +320,12 @@ Config file locations (local overrides global):
 Global: `~/.params2env.yaml`.
 Local: `.params2env.yaml`.
 
+Unknown keys are an error. `env_prefix` applies only to
+names derived from the path, a param `env` name is final.
+
 ```yaml
 region: <aws region>
 replica: <replica region>
-prefix: <search path prefix>
 file: <output file>
 format: <output format: env or github-env>
 upper: <uppercase env names, default true>
@@ -308,7 +336,6 @@ params:
   - name: <param path>
     env: <custom env var name>
     region: <region override>
-    output: <output format override>
 ```
 
 #### Trust model
@@ -349,7 +376,7 @@ Without config, creating a SecureString requires many
 flags:
 
 ```bash
-params2env create --path /app/secret --value "s3cr3t" --type SecureString \
+echo "s3cr3t" | params2env create --path /app/secret --type SecureString \
   --region eu-central-1 --replica eu-west-1 \
   --role arn:aws:iam::123456789012:role/my-role --kms alias/my-key
 ```
@@ -366,9 +393,9 @@ kms: alias/my-key
 Commands simplify to:
 
 ```bash
-params2env create --path /app/secret --value "s3cr3t" --type SecureString
+echo "s3cr3t" | params2env create --path /app/secret --type SecureString
 params2env create --path /app/secret --type SecureString  # prompts for value
-params2env modify --path /app/secret --value "new-value"
+echo "new-value" | params2env modify --path /app/secret
 params2env modify --path /app/secret                      # prompts for value
 params2env delete --path /app/secret
 ```
@@ -399,35 +426,71 @@ params2env read --path /custom/param  # Single param (ignores params list)
 
 ## Build and Test
 
-### Makefile
+### Taskfile
+
+The repo uses [Task](https://taskfile.dev). `task` lists all tasks.
 
 ```bash
-make build   # Build binary
-make tests   # Run tests with coverage
-make clean   # Remove binary and coverage files
+task build      # Build the binary
+task test       # Run tests with coverage
+task test-race  # Run tests with the race detector
+task lint       # Run golangci-lint
+task vuln       # Run govulncheck
+task check      # Run go vet, test-race, lint and vuln
+task clean      # Remove the binary and coverage files
 ```
 
 ### Integration Tests
 
-`tests/integration-tests.sh` tests against real AWS.
+`tests/integration-tests.sh` tests against real AWS. It creates
+no KMS keys and costs nothing extra.
+
+Requirements: AWS credentials, the AWS CLI and `jq`. The run
+stops if `~/.params2env.yaml` or `./.params2env.yaml` exists,
+because the tests write their own config file.
 
 ```bash
-export AWS_ACCOUNT_ID="123456789012"
 export PRIMARY_REGION="eu-central-1"
 export SECONDARY_REGION="eu-west-1"
-export AWS_IAM_PRINCIPAL="arn:aws:iam::123456789012:role/YourRole"
 
-# Optional: use existing KMS keys instead of creating new ones
-export PRIMARY_KEY_ID="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-export REPLICA_KEY_ID="yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy"
+# Optional: test with a customer managed key instead of aws/ssm
+export PRIMARY_KEY_ID="mrk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+export REPLICA_KEY_ID="mrk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
 ./tests/integration-tests.sh
 ```
 
-Creates IAM roles/policies, tests all param types, cleans
-up after. KMS tests cost $1/month per key, the script
-asks before creating. Set `PRIMARY_KEY_ID` and
-`REPLICA_KEY_ID` to use existing keys.
+Variables:
+
+* `PRIMARY_REGION`, `SECONDARY_REGION`: required.
+* `AWS_ACCOUNT_ID`: optional. Read from
+  `aws sts get-caller-identity`. If set, it must match the account
+  of the credentials, otherwise the run stops.
+* `AWS_IAM_PRINCIPAL`: optional. Read from the current identity.
+  An assumed-role session ARN is turned into its role ARN. An IAM
+  Identity Center role is trusted through the account root with an
+  `ArnLike` condition on `aws:PrincipalArn`.
+* `PRIMARY_KEY_ID`, `REPLICA_KEY_ID`: optional, set both or none.
+  Plain key IDs (UUID or `mrk-...`), not ARNs or aliases. For a
+  multi-Region key both have the same value.
+* `ASSUME_YES=true`: answer yes to all prompts.
+
+The script creates the IAM role `params2env-test-role`, the
+policy `params2env-test-policy` and parameters under
+`/params2env-test/` in both Regions. The policy allows SSM only on
+`/params2env-test/*` and KMS only on the given keys. Leftovers of
+an old run are removed at the start, everything is removed at
+the end.
+
+The tasks build the binary and run the script with the defaults
+of the maintainer's test account. Values set in the shell win
+over the task defaults.
+
+```bash
+task integration             # AWS managed key
+task integration:custom-key  # customer managed key
+task integration:all         # both runs
+```
 
 ## Source
 
