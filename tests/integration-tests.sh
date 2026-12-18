@@ -246,7 +246,8 @@ else
     echo -e "${GREEN}✓ Success - correctly failed as expected${NC}"
 fi
 
-run_cmd_expect_fail "$PARAMS2ENV create --path 'invalid-path-no-slash' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
+# Flat names are valid (C9), so the invalid path has a '/' but no leading '/'
+run_cmd_expect_fail "$PARAMS2ENV create --path 'params2env-test/no-leading-slash' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \
     "Create parameter with invalid path format (should fail)"
 
 run_cmd_expect_fail "$PARAMS2ENV create --path '/params2env-test/param with spaces' --value 'test' --type 'String' --region '${PRIMARY_REGION}'" \

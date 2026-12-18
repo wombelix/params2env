@@ -27,16 +27,17 @@ confirm() {
 validate_environment() {
     local missing_vars=()
 
-    if [ -z "${AWS_ACCOUNT_ID}" ]; then
-        echo -e "${YELLOW}AWS_ACCOUNT_ID not set, reading it from the current identity...${NC}"
-        if ! AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text 2>/dev/null); then
-            echo -e "${RED}Error: Failed to get current AWS identity. Please ensure AWS credentials are configured.${NC}"
-            return 1
-        fi
-        echo -e "${GREEN}Using account: ${AWS_ACCOUNT_ID}${NC}"
+    local caller_account
+    if ! caller_account=$(aws sts get-caller-identity --query 'Account' --output text 2>/dev/null); then
+        echo -e "${RED}Error: Failed to get current AWS identity. Please ensure AWS credentials are configured.${NC}"
+        return 1
     fi
-    if ! [[ "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
-        echo -e "${RED}Error: AWS_ACCOUNT_ID must be a 12-digit number${NC}"
+    # A set AWS_ACCOUNT_ID guards against running in the wrong account, also with ASSUME_YES
+    if [ -z "${AWS_ACCOUNT_ID}" ]; then
+        AWS_ACCOUNT_ID=$caller_account
+        echo -e "${GREEN}AWS_ACCOUNT_ID not set, using the account of the current identity: ${AWS_ACCOUNT_ID}${NC}"
+    elif [ "${AWS_ACCOUNT_ID}" != "$caller_account" ]; then
+        echo -e "${RED}Error: AWS_ACCOUNT_ID is ${AWS_ACCOUNT_ID}, but the current credentials belong to account ${caller_account}${NC}"
         return 1
     fi
 
