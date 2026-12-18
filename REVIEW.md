@@ -892,7 +892,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: X.3
+Next step: X.4
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -963,7 +963,7 @@ Next step: X.3
 | 8.10 | E5 (version) | done | Added on request. `go install` builds printed `dev (commit none, built on unknown)`, because only goreleaser sets the ldflags. New `resolveVersion` in `cmd/version.go` takes the version, `vcs.revision` and `vcs.time` from `debug.ReadBuildInfo` when ldflags did not set the version. The leading `v` is removed, as in goreleaser output. Checked with the binary: a local `go build` prints the pseudo-version and commit, an ldflags build prints the ldflags values. The `go install ...@version` case is covered by the unit test, a real check needs the next release. |
 | 8.11 | F6 (docs) | done | Added on request. New README section "Verify a release": the action verifies checksum and attestation from 1.0.0, `gh attestation verify` for a manual download, and `sha256sum` against the checksums file without the GitHub CLI (added on request). The GitHub docs name only the GitHub CLI for verification, also offline. The CHANGELOG stays unchanged. |
 | 8.7b | deferred 4 (fix) | skipped | Nothing to fix, 8.7a set no pin. |
-| X.3 | X9 | todo | |
+| X.3 | X9 | done | Also rejects `&`, `\|` and `>`: the lftp man page also names `&&`, the or operator, pipes and output redirects. No caller sets `exclude`. Checked with a stub lftp, no test framework in the repo. |
 | X.4 | X5, X6, X8 | todo | |
 | X.5 | X10, X11 | todo | |
 | X.6 | X4 | todo | Added in 8.7a: set `version:` on each use, and pin git-repo-mgmt `opentofu.yml:52` too. |
