@@ -892,7 +892,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: 8.9
+Next step: X.3
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -959,7 +959,7 @@ Next step: 8.9
 | 8.6 | deferred 2 (PR part) | done | Checked on PR #1. Run 50285454190: the pre-commit job passes, with the Docker hooks `markdownlint-cli2-docker` and `actionlint-docker`. Run 50285454441: the ARM64 job runs on `ubuntu-26.04-arm` (`Linux / ARM64`) and installs 0.6.0. Run 50287062486 passes for `f4b3a0a`. Run 50287421942 (one-time, temporary branch `tmp-bad-version`, deleted): `version: "1.0"` fails in both jobs with `Invalid version '1.0'`. The X64 job shows `cancelled`, because fail-fast stopped it after the error. |
 | 8.7a | deferred 4 (check) | done | Split from 8.7 on request. Nothing breaks with `1.0.0`, no pin needed. Of 44 repos (not archived), 6 have a `.params2env.yaml`: domain-mgmt, dominik-wombacher-cc, git-repo-mgmt, k8s-mgmt, wombacher-cc, wombacher-it. k3s-xlii-cc is archived on GitHub. The configs use only `region`, `replica`, `kms`, `upper`, `format: github-env` and `params` with `name` and `env`. Derived names have no `-` or `.`. Each config from `origin/main` was loaded with the review binary, for the batch read and the `mirror.yml` read, and failed only at the SSM call to a closed local port. A config with `prefix:` fails as expected. The X.1 commit in build-helper-scripts was not pushed, pushed by the user in this step. |
 | 8.8 | merge | done | Merged in the GitHub UI with a merge commit, so all commits keep their hashes and footers. `cz bump --dry-run` gives the same output as with a fast-forward (`0.6.0 → 1.0.0`, `MAJOR`), because `cz` skips the merge commit. Work continues on `main` from here. |
-| 8.9 | E5, release | wip | Released `v1.0.0` with `task release` (bump commit `930f500`), the Release workflow passed. Action examples in the README now pin `@v1.0.0`. Deferred tasks 2 (attestation, caller token, Renovate), 3 and 5 are open. Release tag of build-helper-scripts (X.4) comes after this step. |
+| 8.9 | E5, release | done | Released `v1.0.0` with `task release` (bump commit `930f500`). README action examples pin `@v1.0.0`. Deferred task 2: `gh attestation verify` passes for the `linux_amd64` archive, the action verifies the attestation in wombacher-cc with `GITHUB_TOKEN` `Contents: read` and `Metadata: read`, Renovate detects github-actions, gomod and pre-commit dependencies from `renovate.json5` without an onboarding PR. Deferred task 3: mirror run of `885c14f` passes. Deferred task 5: `go install ...@latest` in `golang:1.27` installs v1.0.0. Release tag of build-helper-scripts (X.4) comes after this step. |
 | 8.7b | deferred 4 (fix) | skipped | Nothing to fix, 8.7a set no pin. |
 | X.3 | X9 | todo | |
 | X.4 | X5, X6, X8 | todo | |
@@ -971,8 +971,7 @@ Next step: 8.9
 | T.4 | T1 | todo | |
 | T.5 | T5 | todo | |
 
-Deferred tasks: 1 and 4 done, 2 partly done (PR part, 8.6), all
-others open. Mark each one here when done.
+Deferred tasks: 1 to 5 done, all others open. Mark each one here when done.
 
 ## Deferred tasks
 
@@ -1007,9 +1006,13 @@ These could not be done in the review environment.
    PR part done in 8.6: the pre-commit job with its Docker hooks, the
    ARM64 job and the bad `version` input pass. Attestation, the caller
    token and Renovate stay open until after the release.
+
+   Done in 8.9.
 3. **Mirror run after the release.** The mirror workflow reads a
    multi-line SSH key through `github-env` (A3). Check one mirror run
    in any repo right after the release.
+
+   Done in 8.9.
 4. **Consumer configs.** Check every repo that uses
    `load-ssm-secrets` for `format: github-env` (X1) and for the keys
    named under [Breaking changes](#breaking-changes-for-users).
@@ -1020,6 +1023,8 @@ These could not be done in the review environment.
 5. **E5 check.** After the release, run
    `go install github.com/wombelix/params2env@latest` on a clean
    machine.
+
+   Done in 8.9.
 6. **European Sovereign Cloud.** After C5, C10 and E3, test read and
    create in `eusc-de-east-1`. The docs read for this review do not
    state that SSM, KMS and STS are available there.
