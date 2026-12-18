@@ -853,8 +853,9 @@ One step per group, each with the tests still passing.
      build-helper-scripts before the release.
    * 7b, after the release: fix each consumer config, then remove
      the pin, if 7a set one.
-8. Merge PR #1 and keep the commits: rebase merge or fast-forward,
-   no squash. A squash merge leaves `cz` one message to read.
+8. Merge PR #1 and keep the commits: merge commit in the GitHub UI,
+   rebase merge or fast-forward, no squash. A squash merge leaves
+   `cz` one message to read.
 9. Release on `main` with `task release` (fixes E5). Then set the
    action examples in the README to the new tag. Then deferred
    tasks 2 (attestation, Renovate), 3 and 5.
@@ -957,7 +958,7 @@ Next step: 8.9
 | 8.5b | F6 (version) | done | Added on request. `FIRST_ATTESTED` in `action.yml` from `0.7.0` to `1.0.0`, because the next release is `1.0.0`. The check gave the same result before, only the number and comment were inexact. |
 | 8.6 | deferred 2 (PR part) | done | Checked on PR #1. Run 50285454190: the pre-commit job passes, with the Docker hooks `markdownlint-cli2-docker` and `actionlint-docker`. Run 50285454441: the ARM64 job runs on `ubuntu-26.04-arm` (`Linux / ARM64`) and installs 0.6.0. Run 50287062486 passes for `f4b3a0a`. Run 50287421942 (one-time, temporary branch `tmp-bad-version`, deleted): `version: "1.0"` fails in both jobs with `Invalid version '1.0'`. The X64 job shows `cancelled`, because fail-fast stopped it after the error. |
 | 8.7a | deferred 4 (check) | done | Split from 8.7 on request. Nothing breaks with `1.0.0`, no pin needed. Of 44 repos (not archived), 6 have a `.params2env.yaml`: domain-mgmt, dominik-wombacher-cc, git-repo-mgmt, k8s-mgmt, wombacher-cc, wombacher-it. k3s-xlii-cc is archived on GitHub. The configs use only `region`, `replica`, `kms`, `upper`, `format: github-env` and `params` with `name` and `env`. Derived names have no `-` or `.`. Each config from `origin/main` was loaded with the review binary, for the batch read and the `mirror.yml` read, and failed only at the SSM call to a closed local port. A config with `prefix:` fails as expected. The X.1 commit in build-helper-scripts was not pushed, pushed by the user in this step. |
-| 8.8 | merge | done | Fast-forward of `main` to `review` with `git push origin review:main`, so all commits keep their hashes and footers. The GitHub rebase merge would create new SHAs. `main` has no branch protection or rulesets. GitHub marks PR #1 as merged. Work continues on `main` from here. |
+| 8.8 | merge | done | Merged in the GitHub UI with a merge commit, so all commits keep their hashes and footers. `cz bump --dry-run` gives the same output as with a fast-forward (`0.6.0 → 1.0.0`, `MAJOR`), because `cz` skips the merge commit. Work continues on `main` from here. |
 | 8.9 | E5, release | todo | Release tag of build-helper-scripts (X.4) comes after this step. |
 | 8.7b | deferred 4 (fix) | skipped | Nothing to fix, 8.7a set no pin. |
 | X.3 | X9 | todo | |
