@@ -14,7 +14,6 @@ WHITE='\033[1;37m'
 
 CLEANUP_NEEDED=false
 IAM_RESOURCES_CREATED=false
-KMS_KEYS_CREATED=false
 USE_CUSTOM_KMS=false
 
 validate_environment() {
@@ -150,10 +149,6 @@ cleanup() {
 
         if [ "$IAM_RESOURCES_CREATED" = true ]; then
             cleanup_iam || true
-        fi
-
-        if [ "$KMS_KEYS_CREATED" = true ]; then
-            cleanup_kms || true
         fi
 
         rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template || true
@@ -380,7 +375,7 @@ print_resource_info() {
     echo "   Policy will be scoped to:"
     echo "   - SSM parameters under /params2env-test/* only"
 
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
+    if [ "$USE_CUSTOM_KMS" = true ]; then
         echo "   - Using existing KMS keys:"
         echo "     Primary (${PRIMARY_REGION}): ${PRIMARY_KEY_ID}"
         echo "     Replica (${SECONDARY_REGION}): ${REPLICA_KEY_ID}"
@@ -396,22 +391,11 @@ print_resource_info() {
     echo "   - /params2env-test/string-param-no-role"
     echo "   - /params2env-test/secure-param-aws"
     echo "   - /params2env-test/secure-param-stdin"
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
+    if [ "$USE_CUSTOM_KMS" = true ]; then
         echo "   - /params2env-test/secure-param-custom"
     fi
     echo "   - /params2env-test/param1"
     echo "   - /params2env-test/param2"
-
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo
-        echo "Note: Using existing KMS keys, no new keys will be created"
-    else
-        echo
-        echo "Cost Warning:"
-        echo "- Each KMS key costs $1.00/month"
-        echo "- Total cost for two keys: $2.00/month"
-        echo "- Keys can be scheduled for deletion after testing"
-    fi
 
     echo
     echo -en "${WHITE}Do you want to proceed? [y/N] ${NC}"
@@ -420,38 +404,6 @@ print_resource_info() {
         echo "Aborting."
         exit 0
     fi
-}
-
-check_existing_kms_keys() {
-    if [ -n "${PRIMARY_KEY_ID}" ] && [ -n "${REPLICA_KEY_ID}" ]; then
-        echo "Existing KMS keys found:"
-        echo "PRIMARY_KEY_ID: ${PRIMARY_KEY_ID}"
-        echo "REPLICA_KEY_ID: ${REPLICA_KEY_ID}"
-        echo -en "${WHITE}Do you want to use these existing keys? [Y/n] ${NC}"
-        read -r use_existing
-        use_existing=${use_existing:-y}
-        if [[ "$use_existing" =~ ^[Yy]$ ]]; then
-            return 0
-        fi
-    fi
-
-    echo -en "${WHITE}Do you want to test with customer managed KMS keys? [y/N] ${NC}"
-    read -r create_custom
-    if [[ "$create_custom" =~ ^[Yy]$ ]]; then
-        echo
-        echo "Cost Warning:"
-        echo "- Each KMS key costs $1.00/month"
-        echo "- Total cost for two keys: $2.00/month"
-        echo "- Keys can be scheduled for deletion after testing"
-        echo
-        echo -en "${WHITE}Do you want to proceed with creating KMS keys? [y/N] ${NC}"
-        read -r proceed
-        if [[ "$proceed" =~ ^[Yy]$ ]]; then
-            setup_kms_keys
-            return 0
-        fi
-    fi
-    return 1
 }
 
 run_cmd() {
@@ -557,19 +509,6 @@ cleanup_iam() {
         --policy-arn "$policy_arn" 2>/dev/null || true
 }
 
-cleanup_kms() {
-    local region=$1
-    echo -e "${YELLOW}Cleaning up KMS resources in $region...${NC}"
-
-    local key_id
-    key_id=$(aws kms list-aliases --region "$region" --query "Aliases[?AliasName=='alias/params2env-test'].TargetKeyId" --output text)
-
-    if [ -n "$key_id" ]; then
-        aws kms delete-alias --alias-name alias/params2env-test --region "$region" || true
-        aws kms schedule-key-deletion --key-id "$key_id" --pending-window-in-days 7 --region "$region" || true
-    fi
-}
-
 # shellcheck disable=SC2120
 configure_kms() {
     if [ "$#" -gt 0 ]; then
@@ -578,49 +517,28 @@ configure_kms() {
     fi
 
     echo -e "\n${GREEN}=== KMS Configuration ===${NC}"
-    echo -e "${YELLOW}Do you want to test with customer managed KMS keys? [y/N]${NC}"
-    read -r use_custom_kms_response
 
-    if [[ $use_custom_kms_response =~ ^[Yy]$ ]]; then
+    if [ -z "${PRIMARY_KEY_ID:-}" ] || [ -z "${REPLICA_KEY_ID:-}" ]; then
+        echo -e "${YELLOW}PRIMARY_KEY_ID and REPLICA_KEY_ID are not both set, using AWS managed keys${NC}"
+        return 0
+    fi
+
+    echo "PRIMARY_KEY_ID: $PRIMARY_KEY_ID"
+    echo "REPLICA_KEY_ID: $REPLICA_KEY_ID"
+
+    if ! aws kms describe-key --key-id "$PRIMARY_KEY_ID" --region "$PRIMARY_REGION" >/dev/null 2>&1; then
+        echo -e "${RED}Error: PRIMARY_KEY_ID not found or not accessible in ${PRIMARY_REGION}${NC}"
+        exit 1
+    fi
+    if ! aws kms describe-key --key-id "$REPLICA_KEY_ID" --region "$SECONDARY_REGION" >/dev/null 2>&1; then
+        echo -e "${RED}Error: REPLICA_KEY_ID not found or not accessible in ${SECONDARY_REGION}${NC}"
+        exit 1
+    fi
+
+    echo -en "${WHITE}Do you want to test with these customer managed KMS keys? [Y/n] ${NC}"
+    read -r use_existing_keys
+    if [[ ! $use_existing_keys =~ ^[Nn]$ ]]; then
         USE_CUSTOM_KMS=true
-        if [ -n "${PRIMARY_KEY_ID:-}" ] && [ -n "${REPLICA_KEY_ID:-}" ]; then
-            echo -e "\n${YELLOW}Existing KMS keys found:${NC}"
-            echo "PRIMARY_KEY_ID: $PRIMARY_KEY_ID"
-            echo "REPLICA_KEY_ID: $REPLICA_KEY_ID"
-
-            if ! aws kms describe-key --key-id "$PRIMARY_KEY_ID" --region "$PRIMARY_REGION" >/dev/null 2>&1; then
-                echo -e "${RED}Primary KMS key not found or not accessible${NC}"
-                unset PRIMARY_KEY_ID
-            fi
-            if ! aws kms describe-key --key-id "$REPLICA_KEY_ID" --region "$SECONDARY_REGION" >/dev/null 2>&1; then
-                echo -e "${RED}Replica KMS key not found or not accessible${NC}"
-                unset REPLICA_KEY_ID
-            fi
-
-            if [ -n "${PRIMARY_KEY_ID:-}" ] && [ -n "${REPLICA_KEY_ID:-}" ]; then
-                echo -e "${YELLOW}Do you want to use these existing keys? [Y/n]${NC}"
-                read -r use_existing_keys
-                if [[ $use_existing_keys =~ ^[Nn]$ ]]; then
-                    unset PRIMARY_KEY_ID REPLICA_KEY_ID
-                fi
-            fi
-        fi
-
-        if [ -z "${PRIMARY_KEY_ID:-}" ] || [ -z "${REPLICA_KEY_ID:-}" ]; then
-            echo -e "\n${RED}WARNING: Creating new KMS keys will incur additional costs:${NC}"
-            echo "- Each KMS key costs approximately $1/month"
-            echo "- Two keys will be created (one in each region)"
-            echo "- Total cost: ~$2/month"
-            echo "- Keys can be scheduled for deletion after testing"
-            echo -e "${YELLOW}Do you want to proceed with creating new KMS keys? [y/N]${NC}"
-            read -r confirm_create_keys
-            if [[ $confirm_create_keys =~ ^[Yy]$ ]]; then
-                create_kms_keys
-            else
-                echo -e "${YELLOW}Skipping KMS key creation, proceeding with AWS managed keys${NC}"
-                USE_CUSTOM_KMS=false
-            fi
-        fi
     fi
 }
 
@@ -764,11 +682,15 @@ run_cmd "$PARAMS2ENV modify --path '/params2env-test/secure-param-aws' --value '
 run_cmd "echo 'modified-via-stdin' | $PARAMS2ENV modify --path '/params2env-test/secure-param-stdin' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
     "Modify SecureString parameter (via stdin)"
 
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]]; then
+if [ "$USE_CUSTOM_KMS" = true ]; then
     echo -e "\n${GREEN}=== Testing SecureString Parameters (Customer Managed Key) ===${NC}"
 
-    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
-        "Create SecureString parameter (custom key)"
+    # One create per Region, so single-Region keys work too (no --replica)
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${PRIMARY_REGION}:${AWS_ACCOUNT_ID}:key/${PRIMARY_KEY_ID}' --region '${PRIMARY_REGION}'" \
+        "Create SecureString parameter (custom key, primary Region)"
+
+    run_cmd "$PARAMS2ENV create --path '/params2env-test/secure-param-custom' --value 'secure-value-1' --type 'SecureString' --kms 'arn:aws:kms:${SECONDARY_REGION}:${AWS_ACCOUNT_ID}:key/${REPLICA_KEY_ID}' --region '${SECONDARY_REGION}'" \
+        "Create SecureString parameter (custom key, secondary Region)"
 
     run_cmd "$PARAMS2ENV read --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}'" \
         "Read SecureString parameter (default output)"
@@ -874,28 +796,13 @@ for param in "/params2env-test/string-param" "/params2env-test/string-param-stdi
         "Delete parameter: $param" || true
 done
 
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]]; then
+if [ "$USE_CUSTOM_KMS" = true ]; then
     run_cmd "$PARAMS2ENV delete --path '/params2env-test/secure-param-custom' --region '${PRIMARY_REGION}' --replica '${SECONDARY_REGION}'" \
         "Delete SecureString parameter (custom key)" || true
 fi
 
 echo -e "\n${YELLOW}Cleaning up test files...${NC}"
 rm -f ./test-string.env ./test-secure-aws.env ./test-secure-custom.env ./test-config.env .params2env.yaml .params2env.yaml.template
-
-if [[ $USE_CUSTOM_KMS =~ ^[Yy]$ ]] && [ "$KMS_KEYS_CREATED" = true ]; then
-    echo -e "\n${YELLOW}Do you want to schedule KMS keys for deletion? [y/N]${NC}"
-    echo -e "${RED}Warning: Keys will be scheduled for deletion in 7 days${NC}"
-    read -r delete_kms
-    if [[ $delete_kms =~ ^[Yy]$ ]]; then
-        echo -e "${YELLOW}Scheduling KMS keys for deletion...${NC}"
-        cleanup_kms "$PRIMARY_REGION"
-        cleanup_kms "$SECONDARY_REGION"
-    else
-        echo -e "${YELLOW}KMS keys will be retained. You can delete them manually later using:${NC}"
-        echo "aws kms schedule-key-deletion --key-id $PRIMARY_KEY_ID --pending-window-in-days 7 --region $PRIMARY_REGION"
-        echo "aws kms schedule-key-deletion --key-id $REPLICA_KEY_ID --pending-window-in-days 7 --region $SECONDARY_REGION"
-    fi
-fi
 
 cleanup_iam
 
