@@ -892,7 +892,7 @@ check results that differ from the baseline. Rows are in execution
 order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
-Next step: X.5b
+Next step: X.5c
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -966,7 +966,7 @@ Next step: X.5b
 | X.3 | X9 | done | Also rejects `&`, `\|` and `>`: the lftp man page also names `&&`, the or operator, pipes and output redirects. No caller sets `exclude`. Checked with a stub lftp, no test framework in the repo. |
 | X.4 | X5, X6, X8 | done | X6: the SSH key still stays in `GITHUB_ENV` for later steps, the planned fix covers only `umask`. X8: `echoerr` now returns 1, the `shellcheck disable=SC2317` in `git-mirror.sh` is no longer needed and was removed. Checked locally, the remote URLs are unchanged. Proof on GitHub needs the next mirror run. |
 | X.5a | X11 | done | Split X.5 into X.5a, X.5b, X.5c, one purpose each. Took tpl's `.pre-commit-config.yaml` and the `code_blocks` fix, with shellcheck and actionlint kept active. Copyright years now end in 2026. All hooks pass with the new revs, commitizen v4.19.2 checked on a good and a bad message. |
-| X.5b | X10 (workflow) | todo | |
+| X.5b | X10 (workflow) | done | New `pre-commit.yml` runs the action by local path, so a pull request tests its own version. Same checkout pin as params2env `ci.yml`. Proof on GitHub needs the first pull request. |
 | X.5c | X10 (docs) | todo | |
 | X.6 | X4 | todo | Added in 8.7a: set `version:` on each use, and pin git-repo-mgmt `opentofu.yml:52` too. |
 | T.1 | T3 | todo | |
