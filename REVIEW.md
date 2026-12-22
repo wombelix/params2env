@@ -893,7 +893,7 @@ order. X.2 comes before 1.6 because F1 relies on it. X.1 comes after
 phase 2 because its fix depends on A2 and A3.
 
 Next step: none. All plan steps are done or skipped. Deferred
-tasks 6 and later stay open.
+task 6 stays open.
 
 | Step | IDs | Status | Notes |
 | ---- | --- | ------ | ----- |
@@ -981,7 +981,7 @@ tasks 6 and later stay open.
 | R.3 | git-repo-mgmt (Renovate) | done | Added on request. 17 open Renovate PRs, 10 of them start `tofu apply`. Grouping rules for pre-commit hooks, GitHub Actions and non-major providers. Dry-run: 5 branches, majors stay separate (actions, gitlab v19). |
 | R.4 | Renovate grouping | done | Added on request. `pre-commit hooks` group in params2env, build-helper-scripts, tpl and k8s-mgmt. Only hooks are grouped, other updates stay single PRs with automerge. |
 
-Deferred tasks: 1 to 5 done, all others open. Mark each one here when done.
+Deferred tasks: 1 to 5, 7 and 8 done, 6 open. Mark each one here when done.
 
 ## Deferred tasks
 
@@ -1040,10 +1040,24 @@ These could not be done in the review environment.
    state that SSM, KMS and STS are available there.
 7. **SSH host keys (X12).** Compare the pinned keys with the pages
    named in `_global.sh`.
+
+   Done on 2026-12-22. All keys match the pages and `ssh-keyscan`,
+   except the Codeberg RSA line: one wrong character made it unreadable,
+   so ssh skipped it. Fixed in `build-helper-scripts`. The
+   `ssh-mldsa44-ed25519` keys of GitLab and Codeberg were added, after
+   their fingerprints were checked against the pages. GitHub and sr.ht
+   publish none.
 8. **Workflow lockfiles.** GitHub documents a lockfile
    (`.github/workflows/actions.lock`, `gh actions-lock`) as stronger
    than SHA pins. Its release status was not stated. Evaluate it
    after F5.
+
+   Evaluated on 2026-12-22. GA since 2026-10-28, also on the Free plan.
+   It also pins the actions that actions call, which SHA pins in
+   `uses:` do not. Not adopted for now: the docs name Dependabot as
+   the updater, not Renovate. `test-install.yml` uses `./`, which
+   needs `--ignore-local-actions`. Revisit when Renovate supports
+   `actions.lock`.
 
 ## Sources
 
