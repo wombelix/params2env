@@ -53,4 +53,4 @@ jobs:
           go-version-file: go.mod
 
       - name: Run pre-commit
-        uses: wombelix/build-helper-scripts/.github/actions/pre-commit@main
+        uses: wombelix/build-helper-scripts/.github/actions/pre-commit@6374cc7e05ddc4781d993c3bb0fb84b40030c76f # v0.1.0

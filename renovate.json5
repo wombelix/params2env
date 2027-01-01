@@ -22,10 +22,5 @@
       matchDepTypes: ['golang'],
       rangeStrategy: 'bump',
     },
-    {
-      // Own reusable workflows follow main until they have releases
-      matchDepNames: ['wombelix/build-helper-scripts'],
-      pinDigests: false,
-    },
   ],
 }
